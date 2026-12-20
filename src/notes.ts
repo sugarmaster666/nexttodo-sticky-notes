@@ -107,6 +107,11 @@ function storedTag(tag: Tag) {
   return { v: 1, id: tag.id, name: tag.name, color: tag.color, created: tag.created };
 }
 
+/** Whether a note says anything at all; a note with only a title is kept. */
+export function hasContent(note: Pick<Note, "title" | "text">): boolean {
+  return note.title.trim() !== "" || note.text.trim() !== "";
+}
+
 async function read(keys: string[]): Promise<unknown[]> {
   return Promise.all(
     keys.map(async (key) => {
@@ -131,7 +136,7 @@ export async function loadAll(): Promise<{ notes: Note[]; tags: Tag[] }> {
   const tagIds = new Set(tags.map((tag) => tag.id));
   const notes = noteValues
     .map((value, index) => parseNote(value, noteKeys[index].slice(NOTE_PREFIX.length)))
-    .filter((note): note is Note => note !== null && note.text.trim() !== "")
+    .filter((note): note is Note => note !== null && hasContent(note))
     .map((note) => (note.tag && !tagIds.has(note.tag) ? { ...note, tag: null } : note));
   return { notes, tags };
 }
@@ -242,7 +247,7 @@ export function buildExport(notes: Note[], tags: Tag[]): ExportData {
     format: EXPORT_FORMAT,
     version: 1,
     exportedAt: new Date().toISOString(),
-    notes: notes.filter((note) => note.text.trim() !== "").map((note) => ({ ...note })),
+    notes: notes.filter((note) => hasContent(note)).map((note) => ({ ...note })),
     tags: tags.map((tag) => ({ ...tag })),
   };
 }
@@ -280,7 +285,7 @@ export function parseImport(text: string): ImportData {
   for (const item of Array.isArray(data.notes) ? data.notes : []) {
     const id = item && typeof item === "object" && typeof (item as Record<string, unknown>).id === "string" ? String((item as Record<string, unknown>).id) : "";
     const note = parseNote(item, id);
-    if (!note || noteIds.has(note.id) || note.text.trim() === "" || note.text.length > MAX_TEXT) continue;
+    if (!note || noteIds.has(note.id) || !hasContent(note) || note.text.length > MAX_TEXT) continue;
     if (note.tag && !tagIds.has(note.tag)) note.tag = null;
     noteIds.add(note.id);
     notes.push(note);

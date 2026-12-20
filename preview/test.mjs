@@ -38,6 +38,13 @@ const count = (selector) => browser.evaluate(`document.querySelectorAll(${JSON.s
 const view = () => browser.evaluate("document.querySelector('#app').dataset.view");
 const selectEditor = (start, end) =>
   browser.evaluate(`(() => { const el = document.querySelector('#editor'); el.focus(); el.setSelectionRange(${start}, ${end}); return el.value; })()`);
+const pressEnter = () =>
+  browser.evaluate(`(() => {
+    const el = document.querySelector('#editor');
+    el.focus();
+    el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    return el.value;
+  })()`);
 
 try {
   await browser.setViewport(390, 844, 2, true);
@@ -86,6 +93,20 @@ try {
   await click("#fmt-undo");
   assert((await browser.evaluate("document.querySelector('#editor').value")) === "1. 第一条便签\n2. 第二行", "undo restores the previous text");
 
+  // Enter continues checkboxes and lists, and an empty item leaves the list.
+  await setValue("#editor", "- [ ] 第一项");
+  await selectEditor("- [ ] 第一项".length, "- [ ] 第一项".length);
+  assert((await pressEnter()) === "- [ ] 第一项\n- [ ] ", "Enter continues a checkbox item");
+  await setValue("#editor", "1. 第一项");
+  await selectEditor("1. 第一项".length, "1. 第一项".length);
+  assert((await pressEnter()) === "1. 第一项\n2. ", "Enter continues a numbered list and counts up");
+  await setValue("#editor", "- 第一项");
+  await selectEditor("- 第一项".length, "- 第一项".length);
+  assert((await pressEnter()) === "- 第一项\n- ", "Enter continues a bulleted list");
+  await setValue("#editor", "- [ ] 第一项\n- [ ] ");
+  await selectEditor("- [ ] 第一项\n- [ ] ".length, "- [ ] 第一项\n- [ ] ".length);
+  assert((await pressEnter()) === "- [ ] 第一项\n", "Enter on an empty item leaves the list");
+
   // Preview, then tick a checkbox in it.
   await setValue("#editor", "- [ ] 任务一\n- [ ] 任务二");
   await browser.waitFor("window.__mock.storage.keys().some((key) => key.startsWith('note:'))", 6000);
@@ -126,6 +147,44 @@ try {
   assert((await count(".note-card")) === 1, "note card shows after the editor closes");
   assert(await browser.evaluate("document.querySelector('.note-card').textContent.includes('测试标题')"), "card shows the title");
   assert(await browser.evaluate("document.querySelector('.note-card .pin-badge').textContent === '已置顶'"), "card shows a pinned badge");
+
+  // A title-only note is saved, shown and can be opened again.
+  await click("#fab");
+  await browser.waitFor("!document.querySelector('#editor-view').hidden");
+  await setValue("#title-input", "只有标题");
+  await browser.waitFor("window.__mock.storage.keys().filter((key) => key.startsWith('note:')).some((key) => window.__mock.storage.get(key).title === '只有标题')", 6000);
+  await browser.evaluate("window.__mock.back()");
+  await browser.waitFor("document.querySelector('#editor-view').hidden");
+  assert((await count(".note-card")) === 2, "a title-only note is kept in the list");
+  assert(await browser.evaluate("[...document.querySelectorAll('.note-card')].some((el) => el.textContent.includes('只有标题'))"), "the title-only card shows its title");
+  await browser.evaluate(`[...document.querySelectorAll('.note-card')].find((el) => el.textContent.includes('只有标题')).click()`);
+  await browser.waitFor("!document.querySelector('#editor-view').hidden");
+  assert((await browser.evaluate("document.querySelector('#title-input').value")) === "只有标题", "the title-only note opens with its title");
+  await setValue("#title-input", "");
+  await browser.waitFor("window.__mock.storage.keys().filter((key) => key.startsWith('note:')).every((key) => window.__mock.storage.get(key).title !== '只有标题')", 6000);
+  await browser.evaluate("window.__mock.back()");
+  await browser.waitFor("document.querySelector('#editor-view').hidden");
+  await browser.waitFor("document.querySelectorAll('.note-card').length === 1");
+
+  // Clearing the body (and then the title too) must not close the editor while it is still open.
+  await click(".note-card");
+  await browser.waitFor("!document.querySelector('#editor-view').hidden");
+  await click("#toggle-preview");
+  await browser.waitFor("document.querySelector('#editor').hidden === false");
+  await setValue("#editor", "");
+  await browser.waitFor(`window.__mock.storage.get(${JSON.stringify(noteKey)}).text === ""`, 6000);
+  await browser.wait(300);
+  assert(await browser.evaluate("document.querySelector('#editor-view').hidden === false && document.querySelector('#app').dataset.view === 'editor'"), "clearing the body keeps the editor open");
+  await setValue("#title-input", "");
+  await browser.waitFor(`window.__mock.storage.get(${JSON.stringify(noteKey)}).title === ""`, 6000);
+  await browser.wait(300);
+  assert(await browser.evaluate("document.querySelector('#editor-view').hidden === false && document.querySelector('#app').dataset.view === 'editor'"), "clearing the title too keeps the editor open");
+  await setValue("#title-input", "测试标题");
+  await setValue("#editor", "第一条便签\n第二行");
+  await browser.waitFor(`window.__mock.storage.get(${JSON.stringify(noteKey)}).text === '第一条便签\\n第二行'`, 6000);
+  await browser.evaluate("window.__mock.back()");
+  await browser.waitFor("document.querySelector('#editor-view').hidden");
+  assert((await count(".note-card")) === 1, "the note is still there after the editor closes");
 
   // Search and tag filter.
   await setValue("#search", "测试标题");

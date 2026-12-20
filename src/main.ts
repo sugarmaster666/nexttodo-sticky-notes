@@ -6,6 +6,7 @@ import {
   MAX_TITLE,
   buildExport,
   formatWhen,
+  hasContent,
   loadAll,
   newNote,
   newTag,
@@ -223,6 +224,7 @@ function renderHeader(): void {
 
 function visibleNotes(): Note[] {
   let list = notes.filter((note) => {
+    if (!hasContent(note)) return false;
     if (view === "trash") return note.deleted !== null;
     if (view === "archive") return note.deleted === null && note.archived !== null;
     return note.deleted === null && note.archived === null;
@@ -505,14 +507,11 @@ function closeEditorInternal(persist = true): void {
     drop();
   }
   if (note && persist && note.deleted === null) {
-    if (note.text.trim() === "") {
+    if (!hasContent(note)) {
+      notes = notes.filter((item) => item.id !== note.id);
       if (savedOnce.has(note.id)) {
-        note.deleted = Date.now();
-        note.updated = note.deleted;
-        note.title = note.title.slice(0, MAX_TITLE);
-        void saveInBackground({ ...note, title: note.title.trim() });
-      } else {
-        notes = notes.filter((item) => item.id !== note.id);
+        savedOnce.delete(note.id);
+        void removeNote(note.id).catch(() => showToast(S.saveFailed));
       }
     } else if (dirty) {
       note.updated = Date.now();
@@ -521,7 +520,7 @@ function closeEditorInternal(persist = true): void {
       void saveInBackground({ ...note, title: note.title.trim() });
     }
   } else if (note && !persist) {
-    if (isNewNote && note.text.trim() === "" && !savedOnce.has(note.id)) {
+    if (isNewNote && !hasContent(note) && !savedOnce.has(note.id)) {
       notes = notes.filter((item) => item.id !== note.id);
     }
   }
@@ -774,6 +773,44 @@ function outdentLines(): void {
   editLines((lines) => lines.map((line) => line.replace(/^(\t| {1,2})/, "")));
 }
 
+let listEnterPending = false;
+let plainNewline = false;
+
+/** On Enter in a list item, starts the next item (or leaves the list on an empty one). */
+function continueListOnEnter(): boolean {
+  const note = editingNote();
+  if (!note || note.deleted !== null || previewMode) return false;
+  const value = ui.editor.value;
+  const start = ui.editor.selectionStart ?? value.length;
+  const end = ui.editor.selectionEnd ?? value.length;
+  if (start !== end) return false;
+  const lineStart = value.lastIndexOf("\n", start - 1) + 1;
+  const lineEndIndex = value.indexOf("\n", start);
+  const lineEnd = lineEndIndex < 0 ? value.length : lineEndIndex;
+  const line = value.slice(lineStart, lineEnd);
+  const checkbox = line.match(/^(\s*)([-*+])\s\[[ xX]\]\s(.*)$/);
+  const bullet = checkbox ? null : line.match(/^(\s*)([-*+])\s(.*)$/);
+  const numbered = checkbox || bullet ? null : line.match(/^(\s*)(\d+)\.\s(.*)$/);
+  if (!checkbox && !bullet && !numbered) return false;
+  const content = checkbox ? checkbox[3] : bullet ? bullet[3] : numbered![3];
+  const prefixLength = line.length - content.length;
+  if (start < lineStart + prefixLength) return false;
+  if (content.trim() === "") {
+    const nextText = value.slice(0, lineStart) + value.slice(lineEnd);
+    applyEditorText(nextText, lineStart, lineStart, true, "toolbar");
+    return true;
+  }
+  let nextPrefix: string;
+  if (checkbox) nextPrefix = `${checkbox[1]}${checkbox[2]} [ ] `;
+  else if (bullet) nextPrefix = `${bullet[1]}${bullet[2]} `;
+  else nextPrefix = `${numbered![1]}${Number(numbered![2]) + 1}. `;
+  const rest = value.slice(start).replace(/^[ \t]+/, "");
+  const nextText = value.slice(0, start) + "\n" + nextPrefix + rest;
+  const cursor = start + 1 + nextPrefix.length;
+  applyEditorText(nextText, cursor, cursor, true, "toolbar");
+  return true;
+}
+
 function undoEdit(): void {
   const note = editingNote();
   if (!note || note.deleted !== null || previewMode) return;
@@ -939,7 +976,7 @@ function buildEditorMenu(body: HTMLElement): void {
 }
 
 async function toggleArchive(note: Note): Promise<void> {
-  if (note.text.trim() === "") {
+  if (!hasContent(note)) {
     closeSheet();
     closeEditorInternal(true);
     return;
@@ -961,7 +998,7 @@ async function toggleArchive(note: Note): Promise<void> {
 }
 
 async function trashNote(note: Note): Promise<void> {
-  if (note.text.trim() === "") {
+  if (!hasContent(note)) {
     closeSheet();
     closeEditorInternal(true);
     return;
@@ -1326,7 +1363,7 @@ async function reload(): Promise<void> {
   if (local && editingId !== null) {
     const remote = loaded.notes.find((note) => note.id === local.id);
     if (!remote) {
-      if (isNewNote || dirty) {
+      if (isNewNote || dirty || !hasContent(local)) {
         notes = [...loaded.notes, local];
       } else {
         notes = loaded.notes;
@@ -1408,6 +1445,37 @@ ui.editor.addEventListener("input", () => {
   updateCount();
   updateUndoButton();
   scheduleSave();
+});
+ui.editor.addEventListener("keydown", (event) => {
+  if (event.key !== "Enter" || event.isComposing) return;
+  if (event.shiftKey) {
+    plainNewline = true;
+    window.setTimeout(() => {
+      plainNewline = false;
+    }, 0);
+    return;
+  }
+  if (continueListOnEnter()) {
+    event.preventDefault();
+    listEnterPending = true;
+    window.setTimeout(() => {
+      listEnterPending = false;
+    }, 0);
+  }
+});
+ui.editor.addEventListener("beforeinput", (event) => {
+  if (event.inputType !== "insertLineBreak" && event.inputType !== "insertParagraph") return;
+  if (listEnterPending) {
+    listEnterPending = false;
+    event.preventDefault();
+    return;
+  }
+  if (plainNewline) {
+    plainNewline = false;
+    return;
+  }
+  if (event.isComposing) return;
+  if (continueListOnEnter()) event.preventDefault();
 });
 ui.editor.addEventListener("blur", () => {
   if (editingId !== null && dirty) void persistEditing();
