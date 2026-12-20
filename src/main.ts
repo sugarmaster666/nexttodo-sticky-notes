@@ -47,6 +47,7 @@ const ui = {
   grid: $("#grid"),
   empty: $("#empty"),
   editorView: $("#editor-view"),
+  notePaper: $("#note-paper"),
   tagPicker: $("#tag-picker"),
   noteMeta: $("#note-meta"),
   metaLeft: $("#meta-left"),
@@ -419,6 +420,9 @@ function renderNote(): void {
   if (!note) return;
   const readOnly = note.deleted !== null;
   const editing = noteMode === "edit" && !readOnly;
+  const tag = tagOf(note.tag);
+  if (tag) ui.notePaper.dataset.color = tag.color;
+  else delete ui.notePaper.dataset.color;
   ui.titleInput.readOnly = readOnly;
   ui.tagPicker.hidden = readOnly || editing;
   if (!readOnly && !editing) {
@@ -512,13 +516,12 @@ function renderEntriesEdit(): void {
   if (pendingFocus) {
     const focus = pendingFocus;
     pendingFocus = null;
-    requestAnimationFrame(() => {
-      const input = entryInput(focus.index);
-      if (!input) return;
+    const input = entryInput(focus.index);
+    if (input) {
       input.focus({ preventScroll: true });
       const max = input.value.length;
       input.setSelectionRange(Math.min(focus.start, max), Math.min(focus.end, max));
-    });
+    }
   }
 }
 
@@ -739,48 +742,80 @@ function createEntryEditRow(entry: string, index: number): HTMLElement {
   return row;
 }
 
-/** Long press (or mouse down) on the handle starts dragging the row; the row reorders as it passes other rows. */
+/** Dragging the handle moves the row with the finger; the other rows slide aside. No hold delay. */
 function attachDragHandle(handle: HTMLButtonElement, row: HTMLElement, index: number): void {
-  let pressTimer: number | undefined;
   let scrollTimer: number | undefined;
   let pointerId: number | null = null;
   let dragging = false;
   let startY = 0;
   let lastY = 0;
+  let startScrollTop = 0;
+  let finalIndex = index;
+  let order: HTMLElement[] = [];
+  let tops: number[] = [];
+  let heights: number[] = [];
 
-  const clearPress = () => {
-    if (pressTimer !== undefined) {
-      clearTimeout(pressTimer);
-      pressTimer = undefined;
-    }
-  };
   const stopAutoScroll = () => {
     if (scrollTimer !== undefined) {
       clearInterval(scrollTimer);
       scrollTimer = undefined;
     }
   };
+  const layoutRows = () => {
+    order = [...ui.entriesEditList.querySelectorAll<HTMLElement>(".entry-edit")];
+    tops = order.map((item) => item.offsetTop);
+    heights = order.map((item) => item.offsetHeight);
+  };
+  const updateDrag = () => {
+    if (!dragging) return;
+    const scroller = ui.entriesEdit;
+    const scrollDelta = scroller.scrollTop - startScrollTop;
+    row.style.transform = `translateY(${lastY - startY + scrollDelta}px)`;
+    const pointerY = lastY - ui.entriesEditList.getBoundingClientRect().top;
+    let count = 0;
+    for (let i = 0; i < order.length; i += 1) {
+      if (i === index) continue;
+      if (pointerY > tops[i] + heights[i] / 2) count += 1;
+      else break;
+    }
+    finalIndex = count;
+    const finalOrder: number[] = [];
+    for (let i = 0; i < order.length; i += 1) if (i !== index) finalOrder.push(i);
+    finalOrder.splice(finalIndex, 0, index);
+    let running = 0;
+    for (const i of finalOrder) {
+      if (i !== index) {
+        const shift = Math.round(running - tops[i]);
+        order[i].style.transform = shift === 0 ? "" : `translateY(${shift}px)`;
+      }
+      running += heights[i];
+    }
+  };
   const autoScroll = () => {
     if (!dragging) return;
     const scroller = ui.entriesEdit;
     const rect = scroller.getBoundingClientRect();
-    const edge = 56;
-    if (lastY < rect.top + edge) scroller.scrollTop -= 12;
-    else if (lastY > rect.bottom - edge) scroller.scrollTop += 12;
+    const edge = 48;
+    const before = scroller.scrollTop;
+    if (lastY < rect.top + edge) scroller.scrollTop -= 10;
+    else if (lastY > rect.bottom - edge) scroller.scrollTop += 10;
+    if (scroller.scrollTop !== before) updateDrag();
   };
   const startDrag = () => {
-    if (dragging || pointerId === null) return;
+    if (dragging) return;
+    layoutRows();
     dragging = true;
+    startScrollTop = ui.entriesEdit.scrollTop;
     row.classList.add("dragging");
     handle.classList.add("on");
-    if (nt.context.can.vibrate) void nt.device.vibrate(20).catch(() => {});
+    if (nt.context.can.vibrate) void nt.device.vibrate(15).catch(() => {});
     const active = document.activeElement;
     if (active instanceof HTMLElement && active !== handle) active.blur();
     stopAutoScroll();
-    scrollTimer = window.setInterval(autoScroll, 60);
+    scrollTimer = window.setInterval(autoScroll, 50);
+    updateDrag();
   };
   const cleanup = (event?: PointerEvent) => {
-    clearPress();
     stopAutoScroll();
     if (event && pointerId !== null) {
       try {
@@ -793,68 +828,50 @@ function attachDragHandle(handle: HTMLButtonElement, row: HTMLElement, index: nu
     handle.removeEventListener("pointerup", onEnd);
     handle.removeEventListener("pointercancel", onCancel);
     pointerId = null;
+    dragging = false;
     handle.classList.remove("on");
     row.classList.remove("dragging");
+    for (const item of order) item.style.transform = "";
+    order = [];
+    tops = [];
+    heights = [];
   };
   const onMove = (event: PointerEvent) => {
     if (event.pointerId !== pointerId) return;
     lastY = event.clientY;
     if (!dragging) {
-      if (Math.abs(event.clientY - startY) > 10) clearPress();
+      if (Math.abs(event.clientY - startY) < 2) return;
+      event.preventDefault();
+      startDrag();
       return;
     }
     event.preventDefault();
-    const list = ui.entriesEditList;
-    const rows = [...list.querySelectorAll<HTMLElement>(".entry-edit")].filter((item) => item !== row);
-    let before: HTMLElement | null = null;
-    for (const item of rows) {
-      const rect = item.getBoundingClientRect();
-      if (event.clientY < rect.top + rect.height / 2) {
-        before = item;
-        break;
-      }
-    }
-    if (before) {
-      if (row.nextElementSibling !== before) list.insertBefore(row, before);
-    } else if (list.lastElementChild !== row) {
-      list.append(row);
-    }
+    updateDrag();
   };
   const onEnd = (event: PointerEvent) => {
     if (event.pointerId !== pointerId) return;
-    const wasDragging = dragging;
-    dragging = false;
-    cleanup(event);
-    if (!wasDragging) return;
-    const note = editingNote();
-    const list = ui.entriesEditList;
-    const order = [...list.querySelectorAll<HTMLElement>(".entry-edit")].map((item) => Number(item.dataset.originalIndex));
-    const valid =
-      note !== undefined &&
-      note.deleted === null &&
-      order.length === entries.length &&
-      order.every((value) => Number.isInteger(value) && value >= 0 && value < entries.length) &&
-      new Set(order).size === entries.length;
-    if (!valid) {
-      editDomDirty = true;
-      render();
+    if (!dragging) {
+      cleanup(event);
       return;
     }
-    const moved = order.some((value, position) => value !== position);
-    if (moved) {
-      entries = order.map((value) => entries[value]);
+    const target = finalIndex;
+    const note = editingNote();
+    const moved = target !== index && note !== undefined && note.deleted === null;
+    if (moved && note) {
+      const [item] = entries.splice(index, 1);
+      entries.splice(target, 0, item);
       syncEntriesToNote();
       note.updated = Date.now();
-      activeEntry = Math.max(0, order.indexOf(index));
+      activeEntry = target;
     }
+    cleanup(event);
     editDomDirty = true;
     pendingFocus = null;
     render();
-    if (moved) void saveNoteNow(note);
+    if (moved && note) void saveNoteNow(note);
   };
   const onCancel = (event: PointerEvent) => {
     if (event.pointerId !== pointerId) return;
-    dragging = false;
     cleanup(event);
     editDomDirty = true;
     render();
@@ -862,18 +879,19 @@ function attachDragHandle(handle: HTMLButtonElement, row: HTMLElement, index: nu
   handle.addEventListener("pointerdown", (event) => {
     if (event.pointerType === "mouse" && event.button !== 0) return;
     event.preventDefault();
-    clearPress();
-    stopAutoScroll();
     pointerId = event.pointerId;
     startY = event.clientY;
     lastY = event.clientY;
+    startScrollTop = ui.entriesEdit.scrollTop;
+    finalIndex = index;
     dragging = false;
+    order = [];
+    tops = [];
+    heights = [];
     handle.setPointerCapture(event.pointerId);
     handle.addEventListener("pointermove", onMove);
     handle.addEventListener("pointerup", onEnd);
     handle.addEventListener("pointercancel", onCancel);
-    if (event.pointerType === "mouse") startDrag();
-    else pressTimer = window.setTimeout(startDrag, 320);
   });
   handle.addEventListener("keydown", (event) => {
     if (event.key === "ArrowUp") {
@@ -885,7 +903,6 @@ function attachDragHandle(handle: HTMLButtonElement, row: HTMLElement, index: nu
     }
   });
 }
-
 function enterFromEntry(index: number, continuePrefix: boolean): void {
   const note = editingNote();
   if (!note || note.deleted !== null || noteMode !== "edit") return;

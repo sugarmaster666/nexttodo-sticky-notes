@@ -80,7 +80,7 @@ const dragEntry = async (fromIndex, toIndex) => {
   if (!handle || !target) throw new Error("drag target missing");
   const targetY = toIndex < fromIndex ? target.top + 4 : target.bottom - 4;
   await browser.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: handle.x, y: handle.y, id: 1 }] });
-  await browser.wait(420);
+  await browser.wait(50);
   for (let step = 1; step <= 6; step += 1) {
     const y = handle.y + ((targetY - handle.y) * step) / 6;
     await browser.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: handle.x, y, id: 1 }] });
@@ -189,6 +189,7 @@ try {
   await browser.wait(400);
   note = await get(noteKey);
   assert(note.tag === tagKey.slice(4), "tag is set on the note");
+  assert((await browser.evaluate("document.querySelector('#note-paper').dataset.color")) === "green", "the note paper takes the tag colour");
 
   // Android back from view mode closes the note.
   await browser.evaluate("window.__mock.back()");
@@ -351,6 +352,7 @@ try {
   await browser.evaluate(`[...document.querySelectorAll('.note-card')].find((el) => el.textContent.includes('测试标题')).click()`);
   await browser.waitFor(`document.querySelector('#app').dataset.view === "note-view"`);
   assert(await browser.evaluate("document.querySelector('#tag-picker .chip.on').textContent.includes('未分类')"), "deleted tag shows the note as untagged");
+  assert(await browser.evaluate("!document.querySelector('#note-paper').dataset.color"), "the note paper loses the tint when the tag is gone");
   await browser.evaluate("window.__mock.back()");
   await browser.waitFor(`document.querySelector('#app').dataset.view === "list"`);
 

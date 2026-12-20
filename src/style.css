@@ -404,15 +404,43 @@ body {
   color: var(--nt-text-variant);
 }
 
+.note-paper {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: var(--nt-radius);
+  background: var(--nt-group);
+  box-shadow: var(--nt-card-edge);
+  isolation: isolate;
+}
+
+.note-paper::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  display: none;
+  background: var(--note-color);
+  opacity: 0.18;
+  pointer-events: none;
+}
+
+.note-paper[data-color]::before {
+  display: block;
+}
+
 .entries-view,
 .entries-edit {
+  position: relative;
+  z-index: 1;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   padding: 2px var(--nt-space);
-  border-radius: var(--nt-radius);
-  background: var(--nt-group);
-  box-shadow: var(--nt-card-edge);
+  background: transparent;
 }
 
 .entries-empty {
@@ -449,6 +477,10 @@ body {
   padding: 2px var(--nt-space) var(--nt-space);
 }
 
+.entries-edit-list {
+  position: relative;
+}
+
 .add-entry {
   display: flex;
   align-items: center;
@@ -472,6 +504,7 @@ body {
   align-items: flex-start;
   gap: 4px;
   padding: 4px 0;
+  transition: transform 0.16s ease;
 }
 
 .entry-edit + .entry-edit {
@@ -496,11 +529,14 @@ body {
 
 .entry-edit.dragging {
   position: relative;
-  z-index: 2;
+  z-index: 5;
+  border-top-color: transparent;
   border-radius: var(--nt-radius-small);
   background: var(--nt-surface-container);
   box-shadow: var(--nt-card-edge);
-  opacity: 0.94;
+  opacity: 1;
+  transition: none;
+  will-change: transform;
 }
 
 .entry-edit.dragging .entry-handle {
