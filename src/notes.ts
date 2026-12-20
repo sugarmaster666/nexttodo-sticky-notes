@@ -228,18 +228,26 @@ export function plainPreview(markdown: string): string {
 }
 
 const ENTRY_LIST = /^\s*(?:[-*+]\s+|\d+\.\s+)/;
+const ENTRY_TASK = /^\s*[-*+]\s+\[[ xX]\]\s*/;
 
 /** The start of a note for a card that renders Markdown: a few lines, each kept short, with a bullet on plain entries. */
 export function previewMarkdown(text: string, kind: NoteKind = "text"): string {
-  return text
+  const lines = text
     .split(/\r?\n/)
     .filter((line) => line.trim() !== "")
-    .slice(0, 6)
-    .map((line) => {
-      const short = line.length > 200 ? `${line.slice(0, 200)}…` : line;
-      return kind === "entries" && !ENTRY_LIST.test(line) ? `- ${short}` : short;
-    })
-    .join("\n");
+    .slice(0, 6);
+  const shorten = (line: string) => (line.length > 200 ? `${line.slice(0, 200)}…` : line);
+  if (kind !== "entries") return lines.map(shorten).join("\n");
+  const out: string[] = [];
+  let previousTask: boolean | null = null;
+  for (const line of lines) {
+    const task = ENTRY_TASK.test(line);
+    // A task item makes the whole Markdown list lose its bullets, so keep plain entries in a separate list.
+    if (previousTask !== null && task !== previousTask) out.push("");
+    out.push(ENTRY_LIST.test(line) ? shorten(line) : `- ${shorten(line)}`);
+    previousTask = task;
+  }
+  return out.join("\n");
 }
 
 /** The note's title, else the first line of what it says, for back layers and pinned previews. */

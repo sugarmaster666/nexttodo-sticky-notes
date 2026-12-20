@@ -27,7 +27,7 @@ Unlike tasks, a note has no due date or done state and never shows up in Next or
 ## Data and limits
 
 - Notes are plain text; images and attachments are not supported.
-- Note bodies are Markdown source; cards in the note wall render a Markdown preview (the first few items), while plain-text summaries in cards and the Next page panel strip the Markdown marks. Plain items of entry notes get a bullet in the card preview (items that already have an ordered list, unordered list or checkbox keep theirs), while free notes get no bullets, so the two kinds are easy to tell apart in the wall.
+- Note bodies are Markdown source; cards in the note wall render a Markdown preview (the first few items), while plain-text summaries in cards and the Next page panel strip the Markdown marks. Plain items of entry notes get a bullet in the card preview (items that already have an ordered list, unordered list or checkbox keep theirs); when a note mixes checkbox items with plain ones, the plain items are grouped separately so their bullets stay visible. Free notes get no bullets, so the two kinds are easy to tell apart in the wall.
 - All of the plugin's data together can be at most 1 MB (check **… → Storage used**), and one note can be at most 100,000 characters.
 - Writes are limited to 60 a minute; autosave is debounced. Importing many notes may stop with "Some notes were left" — wait a minute and import again; notes already imported are not duplicated.
 

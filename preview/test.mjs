@@ -238,7 +238,7 @@ try {
   assert(await browser.evaluate("getComputedStyle(document.querySelector('.note-card')).height === '156px'"), "cards have a fixed height");
   assert(await browser.evaluate("document.querySelector('.note-card .note-text').tagName === 'NT-MARKDOWN'"), "card preview renders Markdown");
   assert(await browser.evaluate("document.querySelector('.note-card .note-text').getAttribute('text').includes('- [x] 任务一')"), "card preview keeps the Markdown source of the note");
-  assert(await browser.evaluate("document.querySelector('.note-card .note-text').getAttribute('text') === '- [x] 任务一\\n- 第二条便签'"), "card preview bullets plain entries and keeps existing list markers");
+  assert(await browser.evaluate("document.querySelector('.note-card .note-text').getAttribute('text') === '- [x] 任务一\\n\\n- 第二条便签'"), "card preview bullets plain entries and keeps existing list markers");
 
   // A title-only note is saved, shown and can be opened again.
   await startNote("条目便签");
