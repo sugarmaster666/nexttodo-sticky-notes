@@ -28,8 +28,14 @@ try {
   await browser.screenshot(join(root, "screenshot.png"));
   console.log("screenshot.png");
 
+  await browser.navigate(`${server.url}/preview/page.html?demo=1&lang=zh&open=note&chrome=1`);
+  await browser.waitFor(`document.querySelector('#app').dataset.view === "note-view"`);
+  await browser.wait(450);
+  await browser.screenshot(join(root, "screenshot-note.png"));
+  console.log("screenshot-note.png");
+
   await browser.navigate(`${server.url}/preview/page.html?demo=1&lang=zh&open=editor&chrome=1`);
-  await browser.waitFor(`!document.querySelector('#editor-view').hidden`);
+  await browser.waitFor(`document.querySelector('#app').dataset.view === "note-edit"`);
   await browser.wait(450);
   await browser.screenshot(join(root, "screenshot-editor.png"));
   console.log("screenshot-editor.png");
@@ -39,7 +45,9 @@ try {
   await shot("phone-en.png", "/preview/page.html?demo=1&lang=en&chrome=1", { ready: `document.querySelectorAll('.note-card').length > 0` });
   await shot("phone-empty.png", "/preview/page.html?fresh=1&lang=zh&chrome=1", { ready: `!document.querySelector('#empty').hidden` });
   await shot("phone-tags.png", "/preview/page.html?demo=1&lang=zh&open=tags&chrome=1", { ready: `!document.querySelector('#overlay').hidden` });
-  await shot("phone-editor-dark.png", "/preview/page.html?demo=1&lang=zh&dark=1&open=editor&chrome=1", { ready: `!document.querySelector('#editor-view').hidden` });
+  await shot("phone-note.png", "/preview/page.html?demo=1&lang=zh&open=note&chrome=1", { ready: `document.querySelector('#app').dataset.view === "note-view"` });
+  await shot("phone-note-dark.png", "/preview/page.html?demo=1&lang=zh&dark=1&open=note&chrome=1", { ready: `document.querySelector('#app').dataset.view === "note-view"` });
+  await shot("phone-editor-dark.png", "/preview/page.html?demo=1&lang=zh&dark=1&open=editor&chrome=1", { ready: `document.querySelector('#app').dataset.view === "note-edit"` });
   await shot("wide-light.png", "/preview/page.html?demo=1&lang=zh&wide=1", { width: 1100, height: 760, scale: 1, mobile: false, ready: `document.querySelectorAll('.note-card').length > 0` });
   await shot("panel.png", "/preview/panel.html?demo=1&lang=zh&place=panel", { width: 390, height: 560, scale: 2, mobile: true, ready: `!document.querySelector('#pinned').hidden` });
   await shot("panel-dark.png", "/preview/panel.html?demo=1&lang=zh&place=panel&dark=1", { width: 390, height: 560, scale: 2, mobile: true, ready: `!document.querySelector('#pinned').hidden` });

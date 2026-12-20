@@ -10,7 +10,6 @@ import {
   loadAll,
   newNote,
   newTag,
-  noteTitle,
   parseImport,
   pickColor,
   plainPreview,
@@ -38,6 +37,8 @@ const ui = {
   titleInput: $<HTMLInputElement>("#title-input"),
   pin: $("#pin-btn"),
   pinLabel: $("#pin-label"),
+  modeBtn: $("#mode-btn"),
+  modeIcon: $("#mode-icon"),
   tagsBtn: $("#tags-btn"),
   moreBtn: $("#more-btn"),
   listView: $("#list-view"),
@@ -47,10 +48,14 @@ const ui = {
   empty: $("#empty"),
   editorView: $("#editor-view"),
   tagPicker: $("#tag-picker"),
-  editor: $<HTMLTextAreaElement>("#editor"),
-  preview: $("#preview"),
-  previewLabel: $("#preview-label"),
-  togglePreview: $("#toggle-preview"),
+  metaLeft: $("#meta-left"),
+  metaTime: $("#meta-time"),
+  entriesView: $("#entries-view"),
+  entriesEdit: $("#entries-edit"),
+  entriesEditList: $("#entries-edit-list"),
+  addEntry: $("#add-entry"),
+  addEntryLabel: $("#add-entry-label"),
+  formatBar: $("#format-bar"),
   formatActions: $("#format-actions"),
   fmtCheckbox: $<HTMLButtonElement>("#fmt-checkbox"),
   fmtBullet: $<HTMLButtonElement>("#fmt-bullet"),
@@ -80,7 +85,12 @@ let editingId: string | null = null;
 let isNewNote = false;
 let dirty = false;
 let saving = false;
-let previewMode = false;
+let noteMode: "view" | "edit" = "view";
+let entries: string[] = [];
+let activeEntry = 0;
+let editDomDirty = true;
+let pendingFocus: { index: number; start: number; end: number } | null = null;
+let lastEntryEnterAt = 0;
 let saveTimer: number | undefined;
 let retryTimer: number | undefined;
 let lastWriteAt = 0;
@@ -88,6 +98,7 @@ let reloadToken = 0;
 const savedOnce = new Set<string>();
 
 let editorDrop: (() => void) | null = null;
+let editLayerDrop: (() => void) | null = null;
 let sheetDrop: (() => void) | null = null;
 let viewDrop: (() => void) | null = null;
 let sheetBuilder: ((body: HTMLElement) => void) | null = null;
@@ -98,15 +109,13 @@ let tagFormName = "";
 let tagFormColor: NoteColor = "yellow";
 
 interface UndoSnapshot {
-  text: string;
+  entries: string[];
+  index: number;
   start: number;
   end: number;
 }
 
 let undoStack: UndoSnapshot[] = [];
-let lastUndoAt = 0;
-let lastUndoKind: "type" | "toolbar" | "" = "";
-let toolbarAction = false;
 
 /* ---------------------------------------------------------------- helpers */
 
@@ -177,10 +186,7 @@ function applyStaticText(): void {
   ui.fab.title = S.newNote;
   ui.sheetClose.setAttribute("aria-label", S.close);
   ui.sheetClose.title = S.close;
-  ui.editor.placeholder = S.placeholder;
-  ui.editor.setAttribute("aria-label", S.editNote);
-  ui.editor.maxLength = MAX_TEXT;
-  ui.previewLabel.textContent = previewMode ? S.edit : S.preview;
+  ui.addEntryLabel.textContent = S.addEntry;
   const labels: [HTMLButtonElement, string][] = [
     [ui.fmtCheckbox, S.fmtCheckbox],
     [ui.fmtBullet, S.fmtBullet],
@@ -197,13 +203,15 @@ function applyStaticText(): void {
 
 function renderHeader(): void {
   if (editingId !== null) {
-    ui.app.dataset.view = "editor";
+    ui.app.dataset.view = noteMode === "edit" ? "note-edit" : "note-view";
     ui.searchRow.hidden = true;
     ui.titleInput.hidden = false;
     ui.tagsBtn.hidden = true;
     ui.moreBtn.hidden = false;
     const note = editingNote();
     ui.pin.hidden = !note || note.deleted !== null;
+    ui.modeBtn.hidden = !note || note.deleted !== null;
+    ui.titleInput.readOnly = !note || note.deleted !== null;
     if (note) {
       const pinned = note.pinned;
       ui.pin.classList.toggle("on", pinned);
@@ -211,6 +219,11 @@ function renderHeader(): void {
       ui.pin.setAttribute("aria-label", pinned ? S.unpin : S.pin);
       ui.pin.title = pinned ? S.unpin : S.pin;
       ui.pinLabel.textContent = pinned ? S.pinnedOn : S.pin;
+      const editing = noteMode === "edit";
+      ui.modeIcon.setAttribute("name", editing ? "check" : "pencil");
+      const modeLabel = editing ? S.done : S.edit;
+      ui.modeBtn.setAttribute("aria-label", modeLabel);
+      ui.modeBtn.title = modeLabel;
     }
     return;
   }
@@ -220,6 +233,7 @@ function renderHeader(): void {
   ui.tagsBtn.hidden = view !== "list";
   ui.moreBtn.hidden = false;
   ui.pin.hidden = true;
+  ui.modeBtn.hidden = true;
 }
 
 function visibleNotes(): Note[] {
@@ -397,12 +411,10 @@ function setStatus(text: string): void {
   ui.status.textContent = text;
 }
 
-function renderEditor(): void {
+function renderNote(): void {
   const note = editingNote();
   if (!note) return;
   const readOnly = note.deleted !== null;
-  const showingPreview = readOnly || previewMode;
-  ui.editor.readOnly = readOnly;
   ui.titleInput.readOnly = readOnly;
   ui.tagPicker.hidden = readOnly;
   if (!readOnly) {
@@ -416,25 +428,97 @@ function renderEditor(): void {
   } else {
     ui.tagPicker.replaceChildren();
   }
-  ui.editor.hidden = showingPreview;
-  ui.preview.hidden = !showingPreview;
-  ui.formatActions.hidden = showingPreview;
-  ui.togglePreview.hidden = readOnly;
-  ui.previewLabel.textContent = showingPreview ? S.edit : S.preview;
-  if (showingPreview) {
-    if (ui.preview.getAttribute("text") !== note.text) ui.preview.setAttribute("text", note.text);
-    if (readOnly) ui.preview.removeAttribute("checkable");
-    else ui.preview.setAttribute("checkable", "");
+  ui.metaLeft.textContent = noteMode === "edit" && !readOnly ? S.editingNow : "";
+  ui.metaTime.textContent = formatWhen(note.updated, lang);
+  if (noteMode === "view" || readOnly) {
+    ui.entriesView.hidden = false;
+    ui.entriesEdit.hidden = true;
+    ui.formatBar.hidden = true;
+    renderEntriesView(readOnly);
+  } else {
+    ui.entriesView.hidden = true;
+    ui.entriesEdit.hidden = false;
+    ui.formatBar.hidden = false;
+    renderEntriesEdit();
   }
   ui.fmtUndo.disabled = undoStack.length === 0;
   updateCount();
+}
+
+function renderEntriesView(readOnly: boolean): void {
+  if (entries.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "entries-empty";
+    empty.textContent = S.noEntries;
+    ui.entriesView.replaceChildren(empty);
+    return;
+  }
+  const rows = entries.map((entry, index) => {
+    const row = document.createElement("div");
+    row.className = "entry";
+    const body = document.createElement("div");
+    body.className = "entry-body";
+    const markdown = document.createElement("nt-markdown");
+    markdown.setAttribute("text", entry);
+    if (!readOnly) markdown.setAttribute("checkable", "");
+    markdown.addEventListener("change", (event) => {
+      const detail = (event as CustomEvent<{ text?: string }>).detail;
+      const text = typeof detail?.text === "string" ? detail.text : "";
+      if (!text || text === entries[index]) return;
+      pushUndo({ entries: [...entries], index, start: 0, end: 0 });
+      entries[index] = text;
+      syncEntriesToNote();
+      updateCount();
+      scheduleSave();
+    });
+    body.append(markdown);
+    const menu = document.createElement("button");
+    menu.type = "button";
+    menu.className = "icon-btn entry-menu";
+    menu.setAttribute("aria-label", S.entryActions);
+    menu.title = S.entryActions;
+    const glyph = document.createElement("nt-icon");
+    glyph.setAttribute("name", "ellipsis");
+    glyph.setAttribute("size", "20");
+    menu.append(glyph);
+    menu.addEventListener("click", () => void openEntryMenu(index, menu, readOnly));
+    row.append(body, menu);
+    return row;
+  });
+  ui.entriesView.replaceChildren(...rows);
+}
+
+function renderEntriesEdit(): void {
+  if (entries.length === 0) entries = [""];
+  const list = ui.entriesEditList;
+  if (editDomDirty || list.children.length !== entries.length) {
+    list.replaceChildren(...entries.map((entry, index) => createEntryEditRow(entry, index)));
+    editDomDirty = false;
+  } else {
+    for (const input of list.querySelectorAll<HTMLTextAreaElement>(".entry-input")) {
+      const index = Number(input.dataset.index);
+      if (entries[index] !== undefined && input.value !== entries[index]) input.value = entries[index];
+    }
+  }
+  for (const input of list.querySelectorAll<HTMLTextAreaElement>(".entry-input")) autoGrow(input);
+  if (pendingFocus) {
+    const focus = pendingFocus;
+    pendingFocus = null;
+    requestAnimationFrame(() => {
+      const input = entryInput(focus.index);
+      if (!input) return;
+      input.focus({ preventScroll: true });
+      const max = input.value.length;
+      input.setSelectionRange(Math.min(focus.start, max), Math.min(focus.end, max));
+    });
+  }
 }
 
 function render(): void {
   renderHeader();
   renderList();
   if (editingId !== null) {
-    renderEditor();
+    renderNote();
     ui.listView.hidden = true;
     ui.editorView.hidden = false;
     ui.fab.hidden = true;
@@ -454,10 +538,13 @@ function openEditor(id: string, fresh = false): void {
   editingId = id;
   isNewNote = fresh;
   dirty = false;
-  previewMode = !fresh && note.deleted === null && note.text.trim() !== "";
+  noteMode = fresh && note.deleted === null ? "edit" : "view";
+  entries = splitEntries(note.text);
+  if (noteMode === "edit" && entries.length === 0) entries = [""];
+  activeEntry = 0;
+  editDomDirty = true;
+  pendingFocus = noteMode === "edit" ? { index: 0, start: entries[0].length, end: entries[0].length } : null;
   undoStack = [];
-  lastUndoKind = "";
-  toolbarAction = false;
   if (saveTimer !== undefined) {
     clearTimeout(saveTimer);
     saveTimer = undefined;
@@ -467,23 +554,26 @@ function openEditor(id: string, fresh = false): void {
     retryTimer = undefined;
   }
   ui.titleInput.value = note.title;
-  ui.editor.value = note.text;
-  ui.editor.readOnly = note.deleted !== null;
   ui.editorView.hidden = false;
   ui.listView.hidden = true;
   ui.fab.hidden = true;
   ui.overlay.hidden = true;
-  setStatus(note.deleted === null && (savedOnce.has(note.id) || note.text.trim() !== "") ? S.saved : "");
-  render();
-  editorDrop = registerBack(noteTitle(note, S.untitled), () => {
+  setStatus(note.deleted === null && (savedOnce.has(note.id) || hasContent(note)) ? S.saved : "");
+  editorDrop = registerBack(S.viewNote, () => {
     editorDrop = null;
     closeEditorInternal(true);
   });
+  if (noteMode === "edit") {
+    editLayerDrop = registerBack(S.editNote, () => {
+      editLayerDrop = null;
+      exitEditMode(true);
+    });
+  }
+  render();
   if (note.deleted === null) {
     requestAnimationFrame(() => {
       if (editingId !== id) return;
       ui.tagPicker.querySelector<HTMLElement>(".chip.on")?.scrollIntoView({ inline: "center", block: "nearest" });
-      if (!previewMode) ui.editor.focus({ preventScroll: true });
     });
   }
 }
@@ -492,6 +582,7 @@ function closeEditorInternal(persist = true): void {
   if (editingId === null) return;
   const id = editingId;
   const note = notes.find((item) => item.id === id);
+  if (note) note.text = joinEntries(entries);
   closeSheet();
   if (saveTimer !== undefined) {
     clearTimeout(saveTimer);
@@ -500,6 +591,11 @@ function closeEditorInternal(persist = true): void {
   if (retryTimer !== undefined) {
     clearTimeout(retryTimer);
     retryTimer = undefined;
+  }
+  if (editLayerDrop) {
+    const drop = editLayerDrop;
+    editLayerDrop = null;
+    drop();
   }
   if (editorDrop) {
     const drop = editorDrop;
@@ -527,13 +623,299 @@ function closeEditorInternal(persist = true): void {
   editingId = null;
   isNewNote = false;
   dirty = false;
-  previewMode = false;
+  noteMode = "view";
+  entries = [];
+  activeEntry = 0;
+  editDomDirty = true;
+  pendingFocus = null;
   undoStack = [];
-  lastUndoKind = "";
-  toolbarAction = false;
   ui.editorView.hidden = true;
   ui.listView.hidden = false;
   render();
+}
+
+function splitEntries(text: string): string[] {
+  return text
+    .split(/\r?\n/)
+    .filter((line) => line.trim() !== "")
+    .map((line) => line.replace(/\s+$/, ""));
+}
+
+function joinEntries(list: string[]): string {
+  return list
+    .filter((line) => line.trim() !== "")
+    .map((line) => line.replace(/\s+$/, ""))
+    .join("\n");
+}
+
+function syncEntriesToNote(): void {
+  const note = editingNote();
+  if (note) note.text = joinEntries(entries);
+}
+
+function entryInput(index: number): HTMLTextAreaElement | null {
+  return ui.entriesEditList.querySelector<HTMLTextAreaElement>(`.entry-input[data-index="${index}"]`);
+}
+
+function activeInput(): HTMLTextAreaElement | null {
+  return entryInput(activeEntry) ?? entryInput(0);
+}
+
+function autoGrow(input: HTMLTextAreaElement): void {
+  input.style.height = "auto";
+  input.style.height = `${Math.max(input.scrollHeight, 44)}px`;
+}
+
+function createEntryEditRow(entry: string, index: number): HTMLElement {
+  const row = document.createElement("div");
+  row.className = "entry-edit";
+  const handle = document.createElement("button");
+  handle.type = "button";
+  handle.className = "icon-btn entry-handle";
+  handle.setAttribute("aria-label", S.entryActions);
+  handle.title = S.entryActions;
+  handle.innerHTML =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 9 4-4 4 4"/><path d="m16 15-4 4-4-4"/></svg>';
+  handle.addEventListener("click", () => void openMoveMenu(index, handle));
+  const input = document.createElement("textarea");
+  input.className = "entry-input";
+  input.dataset.index = String(index);
+  input.rows = 1;
+  input.maxLength = MAX_TEXT;
+  input.spellcheck = false;
+  input.placeholder = S.placeholder;
+  input.setAttribute("aria-label", S.editNote);
+  input.value = entry;
+  input.addEventListener("input", () => {
+    if (entries[index] === undefined) return;
+    entries[index] = input.value;
+    autoGrow(input);
+    syncEntriesToNote();
+    updateCount();
+    scheduleSave();
+  });
+  input.addEventListener("focus", () => {
+    activeEntry = index;
+  });
+  input.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || event.isComposing) return;
+    event.preventDefault();
+    lastEntryEnterAt = Date.now();
+    enterFromEntry(index, !event.shiftKey);
+  });
+  input.addEventListener("beforeinput", (event) => {
+    if (event.inputType !== "insertLineBreak" && event.inputType !== "insertParagraph") return;
+    if (Date.now() - lastEntryEnterAt < 120) {
+      event.preventDefault();
+      return;
+    }
+    if (event.isComposing) return;
+    event.preventDefault();
+    enterFromEntry(index, true);
+  });
+  const remove = document.createElement("button");
+  remove.type = "button";
+  remove.className = "icon-btn entry-delete";
+  remove.setAttribute("aria-label", S.deleteEntry);
+  remove.title = S.deleteEntry;
+  const glyph = document.createElement("nt-icon");
+  glyph.setAttribute("name", "x");
+  glyph.setAttribute("size", "20");
+  remove.append(glyph);
+  remove.addEventListener("click", () => deleteEntry(index));
+  row.append(handle, input, remove);
+  return row;
+}
+
+function enterFromEntry(index: number, continuePrefix: boolean): void {
+  const note = editingNote();
+  if (!note || note.deleted !== null || noteMode !== "edit") return;
+  const input = entryInput(index);
+  if (!input) return;
+  const value = input.value;
+  const start = input.selectionStart ?? value.length;
+  const end = input.selectionEnd ?? value.length;
+  const before = value.slice(0, start);
+  const after = value.slice(end);
+  let newEntry = after;
+  if (continuePrefix) {
+    const checkbox = value.match(/^(\s*)([-*+])\s\[[ xX]\]\s(.*)$/);
+    const bullet = checkbox ? null : value.match(/^(\s*)([-*+])\s(.*)$/);
+    const numbered = checkbox || bullet ? null : value.match(/^(\s*)(\d+)\.\s(.*)$/);
+    if (checkbox || bullet || numbered) {
+      const content = checkbox ? checkbox[3] : bullet ? bullet[3] : numbered![3];
+      const prefixLength = value.length - content.length;
+      if (start >= prefixLength) {
+        if (content.trim() === "" && start >= value.length) {
+          entries[index] = "";
+          syncEntriesToNote();
+          scheduleSave();
+          editDomDirty = true;
+          activeEntry = index;
+          pendingFocus = { index, start: 0, end: 0 };
+          render();
+          return;
+        }
+        const rest = after.replace(/^[ \t]+/, "");
+        if (checkbox) newEntry = `${checkbox[1]}${checkbox[2]} [ ] ${rest}`;
+        else if (bullet) newEntry = `${bullet[1]}${bullet[2]} ${rest}`;
+        else newEntry = `${numbered![1]}${Number(numbered![2]) + 1}. ${rest}`;
+      }
+    }
+  }
+  entries[index] = before;
+  entries.splice(index + 1, 0, newEntry);
+  syncEntriesToNote();
+  scheduleSave();
+  editDomDirty = true;
+  activeEntry = index + 1;
+  pendingFocus = { index: index + 1, start: newEntry.length, end: newEntry.length };
+  render();
+}
+
+function addEntry(): void {
+  const note = editingNote();
+  if (!note || note.deleted !== null || noteMode !== "edit") return;
+  entries.unshift("");
+  activeEntry = 0;
+  pendingFocus = { index: 0, start: 0, end: 0 };
+  editDomDirty = true;
+  syncEntriesToNote();
+  scheduleSave();
+  render();
+}
+
+function deleteEntry(index: number): void {
+  const note = editingNote();
+  if (!note || note.deleted !== null || index < 0 || index >= entries.length) return;
+  entries.splice(index, 1);
+  if (noteMode === "edit" && entries.length === 0) entries = [""];
+  syncEntriesToNote();
+  note.updated = Date.now();
+  if (!hasContent(note)) {
+    closeEditorInternal(true);
+    return;
+  }
+  if (noteMode === "edit") {
+    activeEntry = Math.max(0, Math.min(index, entries.length - 1));
+    pendingFocus = { index: activeEntry, start: entries[activeEntry].length, end: entries[activeEntry].length };
+    editDomDirty = true;
+  }
+  render();
+  void saveNoteNow(note);
+}
+
+function moveEntry(index: number, delta: number): void {
+  const note = editingNote();
+  if (!note || note.deleted !== null) return;
+  const target = index + delta;
+  if (target < 0 || target >= entries.length) return;
+  const [item] = entries.splice(index, 1);
+  entries.splice(target, 0, item);
+  syncEntriesToNote();
+  note.updated = Date.now();
+  if (noteMode === "edit") {
+    activeEntry = target;
+    pendingFocus = { index: target, start: entries[target].length, end: entries[target].length };
+    editDomDirty = true;
+  }
+  render();
+  void saveNoteNow(note);
+}
+
+async function openEntryMenu(index: number, anchor: Element, readOnly: boolean): Promise<void> {
+  if (index < 0 || index >= entries.length) return;
+  const options: { value: string; label: string }[] = [];
+  if (!readOnly) options.push({ value: "edit", label: S.edit });
+  if (!readOnly && index > 0) options.push({ value: "up", label: S.moveUp });
+  if (!readOnly && index < entries.length - 1) options.push({ value: "down", label: S.moveDown });
+  options.push({ value: "copy", label: S.copyText });
+  if (!readOnly) options.push({ value: "delete", label: S.delete });
+  const choice = await nt.ui.choose(options, { at: anchor });
+  if (!choice) return;
+  if (choice === "edit") enterEditMode(index);
+  else if (choice === "up") moveEntry(index, -1);
+  else if (choice === "down") moveEntry(index, 1);
+  else if (choice === "copy") {
+    nt.device.copy(entries[index]).then(() => showToast(S.copied)).catch(() => showToast(S.copyFailed));
+  } else if (choice === "delete") deleteEntry(index);
+}
+
+async function openMoveMenu(index: number, anchor: Element): Promise<void> {
+  const options: { value: string; label: string }[] = [];
+  if (index > 0) options.push({ value: "up", label: S.moveUp });
+  if (index < entries.length - 1) options.push({ value: "down", label: S.moveDown });
+  if (options.length === 0) return;
+  const choice = await nt.ui.choose(options, { at: anchor });
+  if (choice === "up") moveEntry(index, -1);
+  else if (choice === "down") moveEntry(index, 1);
+}
+
+function enterEditMode(focusIndex = 0): void {
+  const note = editingNote();
+  if (!note || note.deleted !== null || noteMode === "edit") return;
+  closeSheet();
+  noteMode = "edit";
+  entries = splitEntries(note.text);
+  if (entries.length === 0) entries = [""];
+  activeEntry = Math.max(0, Math.min(focusIndex, entries.length - 1));
+  editDomDirty = true;
+  undoStack = [];
+  pendingFocus = { index: activeEntry, start: entries[activeEntry].length, end: entries[activeEntry].length };
+  if (!editLayerDrop) {
+    editLayerDrop = registerBack(S.editNote, () => {
+      editLayerDrop = null;
+      exitEditMode(true);
+    });
+  }
+  render();
+}
+
+function exitEditMode(viaBack = false): void {
+  const note = editingNote();
+  if (!note) return;
+  if (editLayerDrop) {
+    const drop = editLayerDrop;
+    editLayerDrop = null;
+    if (!viaBack) drop();
+  }
+  entries = splitEntries(joinEntries(entries));
+  syncEntriesToNote();
+  noteMode = "view";
+  activeEntry = 0;
+  pendingFocus = null;
+  editDomDirty = true;
+  undoStack = [];
+  if (!hasContent(note)) {
+    closeEditorInternal(true);
+    return;
+  }
+  if (dirty) void persistEditing();
+  render();
+}
+
+function refreshNoteBackLayers(): void {
+  if (editingId === null || sheetBuilder !== null) return;
+  if (editLayerDrop) {
+    const drop = editLayerDrop;
+    editLayerDrop = null;
+    drop();
+  }
+  if (editorDrop) {
+    const drop = editorDrop;
+    editorDrop = null;
+    drop();
+  }
+  editorDrop = registerBack(S.viewNote, () => {
+    editorDrop = null;
+    closeEditorInternal(true);
+  });
+  if (noteMode === "edit" && editingNote()?.deleted === null) {
+    editLayerDrop = registerBack(S.editNote, () => {
+      editLayerDrop = null;
+      exitEditMode(true);
+    });
+  }
 }
 
 function createNote(): void {
@@ -582,7 +964,7 @@ async function persistEditing(): Promise<void> {
     lastWriteAt = Date.now();
     if (editingId === note.id && !dirty) setStatus(S.saved);
     updateCount();
-    renderList();
+    render();
   } catch (error) {
     const code = errorCode(error);
     if (code === "too_fast") {
@@ -645,7 +1027,7 @@ function setNoteTag(tagId: string | null): void {
   const note = editingNote();
   if (!note || note.deleted !== null || note.tag === tagId) return;
   note.tag = tagId;
-  renderEditor();
+  render();
   void saveNoteNow(note);
 }
 
@@ -667,33 +1049,20 @@ function updateUndoButton(): void {
   ui.fmtUndo.disabled = undoStack.length === 0;
 }
 
-function pushUndo(snapshot: UndoSnapshot, kind: "type" | "toolbar"): void {
-  const now = Date.now();
-  if (kind === "type" && lastUndoKind === "type" && now - lastUndoAt < 800 && undoStack.length > 0) {
-    lastUndoAt = now;
-    return;
-  }
+function pushUndo(snapshot: UndoSnapshot): void {
   undoStack.push(snapshot);
   if (undoStack.length > 100) undoStack.shift();
-  lastUndoAt = now;
-  lastUndoKind = kind;
   updateUndoButton();
 }
 
-function applyEditorText(text: string, start: number, end: number, record: boolean, kind: "type" | "toolbar" = "toolbar"): void {
-  const note = editingNote();
-  if (!note || note.deleted !== null) return;
-  const current = ui.editor.value;
-  if (record && current !== text) {
-    pushUndo({ text: current, start: ui.editor.selectionStart ?? current.length, end: ui.editor.selectionEnd ?? current.length }, kind);
-  }
-  ui.editor.value = text;
-  ui.editor.focus({ preventScroll: true });
+function applyEntryText(index: number, text: string, start: number, end: number): void {
+  const input = entryInput(index);
+  if (!input) return;
+  input.value = text;
+  input.focus({ preventScroll: true });
   const max = text.length;
-  ui.editor.setSelectionRange(Math.min(start, max), Math.min(end, max));
-  toolbarAction = true;
-  ui.editor.dispatchEvent(new Event("input", { bubbles: true }));
-  toolbarAction = false;
+  input.setSelectionRange(Math.min(start, max), Math.min(end, max));
+  input.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
 function lineBlock(text: string, start: number, end: number): { from: number; to: number; lines: string[] } {
@@ -711,17 +1080,20 @@ function lineBlock(text: string, start: number, end: number): { from: number; to
 
 function editLines(transform: (lines: string[]) => string[]): void {
   const note = editingNote();
-  if (!note || note.deleted !== null || previewMode) return;
-  const value = ui.editor.value;
-  const start = ui.editor.selectionStart ?? value.length;
-  const end = ui.editor.selectionEnd ?? value.length;
+  if (!note || note.deleted !== null || noteMode !== "edit") return;
+  const input = activeInput();
+  if (!input) return;
+  const value = input.value;
+  const start = input.selectionStart ?? value.length;
+  const end = input.selectionEnd ?? value.length;
   const block = lineBlock(value, start, end);
   const nextBlock = transform([...block.lines]).join("\n");
   const delta = nextBlock.length - (block.to - block.from);
   const nextText = value.slice(0, block.from) + nextBlock + value.slice(block.to);
   if (nextText === value) return;
+  pushUndo({ entries: [...entries], index: activeEntry, start, end });
   const clamp = (position: number) => Math.max(block.from, Math.min(block.from + nextBlock.length, position + delta));
-  applyEditorText(nextText, clamp(start), clamp(end), true);
+  applyEntryText(activeEntry, nextText, clamp(start), clamp(end));
 }
 
 function withIndent(line: string): { indent: string; rest: string } {
@@ -773,83 +1145,19 @@ function outdentLines(): void {
   editLines((lines) => lines.map((line) => line.replace(/^(\t| {1,2})/, "")));
 }
 
-let listEnterPending = false;
-let plainNewline = false;
-
-/** On Enter in a list item, starts the next item (or leaves the list on an empty one). */
-function continueListOnEnter(): boolean {
-  const note = editingNote();
-  if (!note || note.deleted !== null || previewMode) return false;
-  const value = ui.editor.value;
-  const start = ui.editor.selectionStart ?? value.length;
-  const end = ui.editor.selectionEnd ?? value.length;
-  if (start !== end) return false;
-  const lineStart = value.lastIndexOf("\n", start - 1) + 1;
-  const lineEndIndex = value.indexOf("\n", start);
-  const lineEnd = lineEndIndex < 0 ? value.length : lineEndIndex;
-  const line = value.slice(lineStart, lineEnd);
-  const checkbox = line.match(/^(\s*)([-*+])\s\[[ xX]\]\s(.*)$/);
-  const bullet = checkbox ? null : line.match(/^(\s*)([-*+])\s(.*)$/);
-  const numbered = checkbox || bullet ? null : line.match(/^(\s*)(\d+)\.\s(.*)$/);
-  if (!checkbox && !bullet && !numbered) return false;
-  const content = checkbox ? checkbox[3] : bullet ? bullet[3] : numbered![3];
-  const prefixLength = line.length - content.length;
-  if (start < lineStart + prefixLength) return false;
-  if (content.trim() === "") {
-    const nextText = value.slice(0, lineStart) + value.slice(lineEnd);
-    applyEditorText(nextText, lineStart, lineStart, true, "toolbar");
-    return true;
-  }
-  let nextPrefix: string;
-  if (checkbox) nextPrefix = `${checkbox[1]}${checkbox[2]} [ ] `;
-  else if (bullet) nextPrefix = `${bullet[1]}${bullet[2]} `;
-  else nextPrefix = `${numbered![1]}${Number(numbered![2]) + 1}. `;
-  const rest = value.slice(start).replace(/^[ \t]+/, "");
-  const nextText = value.slice(0, start) + "\n" + nextPrefix + rest;
-  const cursor = start + 1 + nextPrefix.length;
-  applyEditorText(nextText, cursor, cursor, true, "toolbar");
-  return true;
-}
-
 function undoEdit(): void {
   const note = editingNote();
-  if (!note || note.deleted !== null || previewMode) return;
+  if (!note || note.deleted !== null || noteMode !== "edit") return;
   const snapshot = undoStack.pop();
   if (!snapshot) return;
-  lastUndoKind = "";
+  entries = [...snapshot.entries];
+  activeEntry = Math.max(0, Math.min(snapshot.index, entries.length - 1));
+  pendingFocus = { index: activeEntry, start: snapshot.start, end: snapshot.end };
+  syncEntriesToNote();
+  editDomDirty = true;
   updateUndoButton();
-  applyEditorText(snapshot.text, snapshot.start, snapshot.end, false);
-  setStatus("");
-}
-
-function togglePreview(): void {
-  const note = editingNote();
-  if (!note || note.deleted !== null) return;
-  previewMode = !previewMode;
-  if (previewMode) {
-    if (dirty) void persistEditing();
-  } else {
-    ui.editor.value = note.text;
-    requestAnimationFrame(() => {
-      if (editingId === note.id && !previewMode) ui.editor.focus({ preventScroll: true });
-    });
-  }
-  renderEditor();
-}
-
-function refreshEditorBackTitle(): void {
-  if (editingId === null || sheetBuilder !== null) return;
-  const note = editingNote();
-  if (!note) return;
-  if (editorDrop) {
-    const drop = editorDrop;
-    editorDrop = null;
-    drop();
-  }
-  editorDrop = registerBack(noteTitle(note, S.untitled), () => {
-    editorDrop = null;
-    closeEditorInternal(true);
-  });
+  render();
+  scheduleSave();
 }
 
 /* ------------------------------------------------------------------- sheets */
@@ -870,7 +1178,7 @@ function closeSheet(): void {
   }
   hideSheet();
   render();
-  if (hadSheet && editingId !== null) refreshEditorBackTitle();
+  if (hadSheet && editingId !== null) refreshNoteBackLayers();
 }
 
 function redrawSheet(): void {
@@ -890,6 +1198,7 @@ function openSheet(titleKey: keyof Strings, build: (body: HTMLElement) => void):
     sheetDrop = null;
     hideSheet();
     render();
+    if (editingId !== null) refreshNoteBackLayers();
   });
 }
 
@@ -1373,9 +1682,11 @@ async function reload(): Promise<void> {
     } else if (!dirty && remote.updated > local.updated) {
       notes = loaded.notes;
       if (ui.titleInput.value !== remote.title) ui.titleInput.value = remote.title;
-      if (ui.editor.value !== remote.text) ui.editor.value = remote.text;
+      entries = splitEntries(remote.text);
+      if (noteMode === "edit" && entries.length === 0) entries = [""];
+      activeEntry = Math.max(0, Math.min(activeEntry, Math.max(0, entries.length - 1)));
+      editDomDirty = true;
       undoStack = [];
-      lastUndoKind = "";
       setStatus(S.saved);
     } else {
       notes = [...loaded.notes.filter((note) => note.id !== local.id), local];
@@ -1410,6 +1721,12 @@ function setView(next: "list" | "archive" | "trash"): void {
 /* ------------------------------------------------------------------ events */
 
 ui.pin.addEventListener("click", togglePin);
+ui.modeBtn.addEventListener("click", () => {
+  if (editingId === null) return;
+  if (noteMode === "edit") exitEditMode(false);
+  else enterEditMode(0);
+});
+ui.addEntry.addEventListener("click", addEntry);
 ui.tagsBtn.addEventListener("click", () => openTagSheet());
 ui.moreBtn.addEventListener("click", () => openMoreSheet());
 ui.fab.addEventListener("click", createNote);
@@ -1419,14 +1736,18 @@ ui.titleInput.addEventListener("input", () => {
   note.title = ui.titleInput.value;
   scheduleSave();
 });
-ui.titleInput.addEventListener("change", refreshEditorBackTitle);
 ui.titleInput.addEventListener("keydown", (event) => {
   if (event.key !== "Enter" || event.isComposing) return;
   event.preventDefault();
-  if (previewMode) togglePreview();
-  requestAnimationFrame(() => {
-    if (editingId !== null && !previewMode) ui.editor.focus({ preventScroll: true });
-  });
+  if (noteMode !== "edit") {
+    ui.titleInput.blur();
+    return;
+  }
+  const input = activeInput();
+  if (input) {
+    input.focus({ preventScroll: true });
+    input.setSelectionRange(input.value.length, input.value.length);
+  }
 });
 ui.search.addEventListener("input", () => {
   query = ui.search.value;
@@ -1434,71 +1755,12 @@ ui.search.addEventListener("input", () => {
 });
 ui.scrim.addEventListener("click", () => closeSheet());
 ui.sheetClose.addEventListener("click", () => closeSheet());
-ui.editor.addEventListener("input", () => {
-  const note = editingNote();
-  if (!note || note.deleted !== null) return;
-  const previous = note.text;
-  if (!toolbarAction && previous !== ui.editor.value) {
-    pushUndo({ text: previous, start: ui.editor.selectionStart ?? ui.editor.value.length, end: ui.editor.selectionEnd ?? ui.editor.value.length }, "type");
-  }
-  note.text = ui.editor.value;
-  updateCount();
-  updateUndoButton();
-  scheduleSave();
-});
-ui.editor.addEventListener("keydown", (event) => {
-  if (event.key !== "Enter" || event.isComposing) return;
-  if (event.shiftKey) {
-    plainNewline = true;
-    window.setTimeout(() => {
-      plainNewline = false;
-    }, 0);
-    return;
-  }
-  if (continueListOnEnter()) {
-    event.preventDefault();
-    listEnterPending = true;
-    window.setTimeout(() => {
-      listEnterPending = false;
-    }, 0);
-  }
-});
-ui.editor.addEventListener("beforeinput", (event) => {
-  if (event.inputType !== "insertLineBreak" && event.inputType !== "insertParagraph") return;
-  if (listEnterPending) {
-    listEnterPending = false;
-    event.preventDefault();
-    return;
-  }
-  if (plainNewline) {
-    plainNewline = false;
-    return;
-  }
-  if (event.isComposing) return;
-  if (continueListOnEnter()) event.preventDefault();
-});
-ui.editor.addEventListener("blur", () => {
-  if (editingId !== null && dirty) void persistEditing();
-});
-ui.preview.addEventListener("change", (event) => {
-  const note = editingNote();
-  if (!note || note.deleted !== null || !previewMode) return;
-  const detail = (event as CustomEvent<{ text?: string }>).detail;
-  const text = typeof detail?.text === "string" ? detail.text : "";
-  if (!text || text === note.text) return;
-  pushUndo({ text: note.text, start: 0, end: 0 }, "toolbar");
-  note.text = text;
-  ui.editor.value = text;
-  updateCount();
-  scheduleSave();
-});
 ui.fmtCheckbox.addEventListener("click", toggleCheckbox);
 ui.fmtBullet.addEventListener("click", toggleBullet);
 ui.fmtNumbered.addEventListener("click", toggleNumbered);
 ui.fmtOutdent.addEventListener("click", outdentLines);
 ui.fmtIndent.addEventListener("click", indentLines);
 ui.fmtUndo.addEventListener("click", undoEdit);
-ui.togglePreview.addEventListener("click", togglePreview);
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && !ui.overlay.hidden) {
     event.preventDefault();
@@ -1518,6 +1780,8 @@ nt.on("context", () => {
   if (sheetBuilder && sheetTitleKey) {
     ui.sheetTitle.textContent = S[sheetTitleKey];
     redrawSheet();
+  } else if (editingId !== null) {
+    refreshNoteBackLayers();
   }
   render();
 });

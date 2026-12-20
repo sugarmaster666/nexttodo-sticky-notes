@@ -155,6 +155,7 @@
     saved: null,
     copied: null,
     nextImportFiles: [],
+    nextChoose: null,
     confirmResult: undefined,
     seedDemo,
     emit,
@@ -224,7 +225,7 @@
       }
       const check = line.match(/^\s*[-*+]\s\[([ xX])\]\s+(.*)$/);
       const bullet = line.match(/^\s*[-*+]\s+(.*)$/);
-      const numbered = line.match(/^\s*\d+\.\s+(.*)$/);
+      const numbered = line.match(/^\s*(\d+)\.\s+(.*)$/);
       const heading = line.match(/^(#{1,6})\s+(.*)$/);
       if (check) {
         flushParagraph();
@@ -251,9 +252,9 @@
         if (list !== "ol") {
           closeList();
           list = "ol";
-          out.push("<ol>");
+          out.push(`<ol start="${numbered[1]}">`);
         }
-        out.push(`<li>${inline(numbered[1])}</li>`);
+        out.push(`<li>${inline(numbered[2])}</li>`);
         return;
       }
       if (heading) {
@@ -322,6 +323,11 @@
         };
       },
       async choose() {
+        if (typeof mock.nextChoose === "string") {
+          const choice = mock.nextChoose;
+          mock.nextChoose = null;
+          return choice;
+        }
         return null;
       },
     },
@@ -358,17 +364,18 @@
   };
 
   // For the editor screenshot: open the note with "周会" in it once the page has rendered.
-  if (params.get("open") === "editor") {
+  if (params.get("open") === "editor" || params.get("open") === "note") {
     const tryOpen = (attempt = 0) => {
-      const card = [...document.querySelectorAll(".note-card")].find((el) => el.textContent.includes("周会"));
+      const card = [...document.querySelectorAll(".note-card")].find((el) => el.textContent.includes("周会问题"));
       if (!card) {
         if (attempt < 40) setTimeout(() => tryOpen(attempt + 1), 100);
         return;
       }
       card.click();
+      if (params.get("open") !== "editor") return;
       setTimeout(() => {
-        const toggle = document.querySelector("#toggle-preview");
-        if (toggle && !toggle.hidden && document.querySelector("#preview-label")?.textContent === "编辑") toggle.click();
+        const mode = document.querySelector("#mode-btn");
+        if (mode && !mode.hidden) mode.click();
       }, 250);
     };
     setTimeout(() => tryOpen(), 300);

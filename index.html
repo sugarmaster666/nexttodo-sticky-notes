@@ -17,6 +17,7 @@
           <nt-icon name="flag" size="18"></nt-icon>
           <span id="pin-label"></span>
         </button>
+        <button id="mode-btn" class="icon-btn" type="button" hidden><nt-icon id="mode-icon" name="pencil" size="22"></nt-icon></button>
         <button id="tags-btn" class="icon-btn" type="button"><nt-icon name="tag" size="22"></nt-icon></button>
         <button id="more-btn" class="icon-btn" type="button"><nt-icon name="ellipsis" size="22"></nt-icon></button>
       </header>
@@ -31,11 +32,19 @@
 
       <section id="editor-view" hidden>
         <div id="tag-picker" class="chips"></div>
-        <div id="editor-body">
-          <textarea id="editor" spellcheck="false" maxlength="100000"></textarea>
-          <nt-markdown id="preview" checkable hidden></nt-markdown>
+        <div id="note-meta" class="note-meta">
+          <span id="meta-left"></span>
+          <span id="meta-time"></span>
         </div>
-        <div id="format-bar" class="format-bar">
+        <div id="entries-view" class="entries-view"></div>
+        <div id="entries-edit" class="entries-edit" hidden>
+          <button id="add-entry" class="add-entry" type="button">
+            <nt-icon name="plus" size="20"></nt-icon>
+            <span id="add-entry-label"></span>
+          </button>
+          <div id="entries-edit-list" class="entries-edit-list"></div>
+        </div>
+        <div id="format-bar" class="format-bar" hidden>
           <div id="format-actions" class="format-actions">
             <button id="fmt-checkbox" class="fmt-btn" type="button">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -83,7 +92,6 @@
               <nt-icon name="rotate-ccw" size="20"></nt-icon>
             </button>
           </div>
-          <button id="toggle-preview" class="preview-btn" type="button"><span id="preview-label"></span></button>
         </div>
         <footer id="editor-foot">
           <span id="count"></span>
