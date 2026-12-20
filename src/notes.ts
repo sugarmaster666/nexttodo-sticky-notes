@@ -83,7 +83,7 @@ function parseNote(raw: unknown, id: string): Note | null {
 function parseTag(raw: unknown, id: string): Tag | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw) || !id) return null;
   const value = raw as Record<string, unknown>;
-  const name = typeof value.name === "string" ? value.name.trim().slice(0, MAX_NAME) : "";
+  const name = typeof value.name === "string" ? normalizeTagName(value.name).slice(0, MAX_NAME) : "";
   if (!name) return null;
   return {
     id,
@@ -136,14 +136,32 @@ export async function loadAll(): Promise<{ notes: Note[]; tags: Tag[] }> {
   const noteKeys = keys.filter((key) => key.startsWith(NOTE_PREFIX));
   const tagKeys = keys.filter((key) => key.startsWith(TAG_PREFIX));
   const [noteValues, tagValues] = await Promise.all([read(noteKeys), read(tagKeys)]);
-  const tags = tagValues
+  const parsedTags = tagValues
     .map((value, index) => parseTag(value, tagKeys[index].slice(TAG_PREFIX.length)))
-    .filter((tag): tag is Tag => tag !== null);
+    .filter((tag): tag is Tag => tag !== null)
+    .sort((a, b) => a.created - b.created);
+  const tags: Tag[] = [];
+  const byName = new Map<string, Tag>();
+  const mergedIds = new Map<string, string>();
+  for (const tag of parsedTags) {
+    const key = tagNameKey(tag.name);
+    const kept = byName.get(key);
+    if (kept) {
+      mergedIds.set(tag.id, kept.id);
+      continue;
+    }
+    byName.set(key, tag);
+    tags.push(tag);
+  }
   const tagIds = new Set(tags.map((tag) => tag.id));
   const notes = noteValues
     .map((value, index) => parseNote(value, noteKeys[index].slice(NOTE_PREFIX.length)))
     .filter((note): note is Note => note !== null && hasContent(note))
-    .map((note) => (note.tag && !tagIds.has(note.tag) ? { ...note, tag: null } : note));
+    .map((note) => {
+      const nextTag = note.tag ? (mergedIds.get(note.tag) ?? note.tag) : null;
+      const tag = nextTag && tagIds.has(nextTag) ? nextTag : null;
+      return tag === note.tag ? note : { ...note, tag };
+    });
   return { notes, tags };
 }
 
@@ -169,7 +187,17 @@ export function newNote(tag: string | null = null, kind: NoteKind = "entries"): 
 }
 
 export function newTag(name: string, color: NoteColor): Tag {
-  return { id: nt.id(), name, color, created: Date.now() };
+  return { id: nt.id(), name: normalizeTagName(name).slice(0, MAX_NAME), color, created: Date.now() };
+}
+
+/** The name a tag is saved under: full-width forms become ordinary ones and runs of spaces become one. */
+export function normalizeTagName(name: string): string {
+  return name.normalize("NFKC").replace(/\s+/g, " ").trim();
+}
+
+/** How two tag names are compared: full-width and half-width alike, runs of spaces alike, case ignored. */
+export function tagNameKey(name: string): string {
+  return normalizeTagName(name).toLowerCase();
 }
 
 /** A colour no tag uses yet, else the next in turn. */

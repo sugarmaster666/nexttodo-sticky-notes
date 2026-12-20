@@ -126,11 +126,10 @@ try {
   assert((await count(".swatch.on")) === 0, "the form waits for the user to pick a colour");
   await click('.swatch[data-color="green"]');
   await browser.evaluate(`document.querySelector('#tag-name').dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }))`);
-  await browser.waitFor("document.querySelector('#overlay').hidden");
-  assert(true, "Enter adds the tag and closes the tag sheet");
-  await click(".add-chip");
-  await browser.waitFor("!document.querySelector('#overlay').hidden");
   await browser.waitFor("document.querySelectorAll('.tag-row').length === 1");
+  assert(await browser.evaluate("!document.querySelector('#overlay').hidden"), "Enter adds the tag and keeps the tag sheet open");
+  assert(await browser.evaluate("document.querySelector('#tag-name').value === '' && !document.querySelector('#tag-name').matches(':focus')"), "the tag form resets without starting another name");
+  assert((await count(".swatch.on")) === 0, "the tag form clears its colour after adding");
   const tagKey = (await keys()).find((key) => key.startsWith("tag:"));
   const tag = await get(tagKey);
   assert(tag.name === "测试" && tag.color === "green", "tag is saved with its name and colour");
@@ -430,11 +429,12 @@ try {
   await browser.setViewport(390, 500, 2, true);
   await browser.wait(300);
   assert(await browser.evaluate("document.documentElement.classList.contains('kb-open')"), "the page notices a shrunken viewport while typing");
-  assert(await browser.evaluate("getComputedStyle(document.querySelector('#format-bar')).display === 'none'"), "the format bar stays out of the way while the keyboard is open");
+  assert(await browser.evaluate("getComputedStyle(document.querySelector('#format-bar')).display !== 'none'"), "the format bar stays above the keyboard");
+  assert(await browser.evaluate("getComputedStyle(document.querySelector('.fmt-btn')).height === '38px'"), "the format toolbar is compact");
   await browser.setViewport(390, 844, 2, true);
   await browser.wait(300);
   assert(await browser.evaluate("!document.documentElement.classList.contains('kb-open')"), "the keyboard state clears");
-  assert(await browser.evaluate("getComputedStyle(document.querySelector('#format-bar')).display !== 'none'"), "the format bar returns when the keyboard closes");
+  assert(await browser.evaluate("getComputedStyle(document.querySelector('#format-bar')).display !== 'none'"), "the format bar is still there when the keyboard closes");
   await click("#mode-btn");
   await browser.waitFor(`document.querySelector('#app').dataset.view === "note-view"`);
   assert((await count("#entries-view .text-body")) === 1, "a free note shows one rendered body");
@@ -461,19 +461,32 @@ try {
   await browser.waitFor(`document.querySelector('#app').dataset.view === "list"`);
 
   // More tags, and the tag sheet lists every tag.
-  for (const [name, color] of [["批量标签", "blue"], ["标签二", "red"], ["标签三", "teal"], ["标签四", "purple"]]) {
-    await click(".add-chip");
-    await browser.waitFor("!document.querySelector('#overlay').hidden");
+  await click(".add-chip");
+  await browser.waitFor("!document.querySelector('#overlay').hidden");
+  const beforeTags = (await keys()).filter((key) => key.startsWith("tag:")).length;
+  const extraTags = [["批量标签", "blue"], ["标签二", "red"], ["标签三", "teal"], ["标签四", "purple"], ["标签五", "pink"], ["标签六", "orange"], ["标签七", "green"], ["标签八", "amber"]];
+  let rowsAdded = 0;
+  for (const [name, color] of extraTags) {
     await setValue("#tag-name", name);
     await click(`.swatch[data-color="${color}"]`);
     await browser.evaluate(`document.querySelector('#tag-name').dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }))`);
-    await browser.waitFor("document.querySelector('#overlay').hidden");
+    rowsAdded += 1;
+    await browser.waitFor(`document.querySelectorAll('.tag-row').length === ${beforeTags + rowsAdded}`);
   }
-  await click(".add-chip");
-  await browser.waitFor("!document.querySelector('#overlay').hidden");
+  assert(await browser.evaluate("!document.querySelector('#overlay').hidden"), "adding tags keeps the tag sheet open");
   const tagTotal = (await keys()).filter((key) => key.startsWith("tag:")).length;
   assert((await count(".tag-row")) === tagTotal, "the tag sheet lists every saved tag");
-  assert(tagTotal >= 4, "several tags are listed");
+  assert(tagTotal >= beforeTags + extraTags.length, "several tags are listed");
+  await setValue("#tag-name", "批量标签");
+  await click('.swatch[data-color="red"]');
+  await browser.evaluate(`document.querySelector('#tag-name').dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }))`);
+  await browser.wait(250);
+  assert((await count(".tag-row")) === tagTotal, "a duplicate tag name is not added");
+  assert(await browser.evaluate("!document.querySelector('#overlay').hidden"), "the duplicate attempt stays on the tag sheet");
+  assert(await browser.evaluate("(() => { const body = document.querySelector('.sheet-body'); return body.scrollHeight > body.clientHeight + 20; })()"), "the tag list scrolls when it has many tags");
+  await browser.evaluate("(() => { const body = document.querySelector('.sheet-body'); body.scrollTop = body.scrollHeight; })()");
+  await browser.wait(120);
+  assert(await browser.evaluate("(() => { const body = document.querySelector('.sheet-body').getBoundingClientRect(); const rows = [...document.querySelectorAll('.tag-row')]; const last = rows[rows.length - 1].getBoundingClientRect(); return last.bottom <= body.bottom + 1 && last.top >= body.top - 1; })()"), "the last tag can be scrolled into view");
   await click("#sheet-close");
   await browser.waitFor("document.querySelector('#overlay').hidden");
 
@@ -579,6 +592,23 @@ try {
   assert((await browser.evaluate("document.querySelector('#title-input').placeholder")) === "Title (optional)", "title placeholder is translated");
   await browser.evaluate("window.__mock.back()");
   await browser.waitFor(`document.querySelector('#app').dataset.view === "list"`);
+
+  // Duplicate tag names left in older data are merged when the page loads.
+  await browser.evaluate(`(async () => {
+    const key = window.__mock.storage.keys().find((item) => item.startsWith('tag:') && window.__mock.storage.get(item).name === '标签二');
+    const original = window.__mock.storage.get(key);
+    await window.__mock.storage.set('tag:dup-test', { ...original, id: 'dup-test', created: original.created + 1000 });
+    return true;
+  })()`);
+  await browser.navigate(`${server.url}/preview/page.html?lang=zh&chrome=1`);
+  await browser.waitFor("document.querySelectorAll('.note-card').length > 0");
+  await click(".add-chip");
+  await browser.waitFor("!document.querySelector('#overlay').hidden");
+  assert((await count(".tag-row")) === tagTotal, "duplicate tags from older data are merged on load");
+  const uniqueTagNames = await browser.evaluate("[...document.querySelectorAll('.tag-row-name')].map((el) => el.textContent)");
+  assert(new Set(uniqueTagNames).size === uniqueTagNames.length, "tag names stay unique after loading");
+  await click("#sheet-close");
+  await browser.waitFor("document.querySelector('#overlay').hidden");
 
   /* ---------------------------------------------------------------- panel */
   await browser.navigate(`${server.url}/preview/panel.html?seed=1&place=panel&lang=zh`);

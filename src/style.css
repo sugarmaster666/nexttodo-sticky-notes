@@ -699,10 +699,9 @@ body {
   display: flex;
   align-items: center;
   gap: 4px;
-  padding-top: 6px;
+  padding-top: 2px;
 }
 
-.kb-open .format-bar,
 .kb-open #fab {
   display: none !important;
 }
@@ -712,7 +711,7 @@ body {
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 0;
   overflow-x: auto;
 }
 
@@ -721,9 +720,9 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 44px;
-  height: 44px;
-  min-height: 44px;
+  width: 40px;
+  height: 38px;
+  min-height: 38px;
   padding: 0;
   border: 0;
   border-radius: var(--nt-radius-button);
@@ -737,8 +736,8 @@ body {
 }
 
 .fmt-btn svg {
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
 }
 
 #editor-foot {
@@ -817,6 +816,8 @@ body {
 }
 
 .sheet-body {
+  flex: 1 1 auto;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -968,6 +969,7 @@ body {
 }
 
 .tag-list {
+  flex: none;
   display: flex;
   flex-direction: column;
   border-radius: var(--nt-radius);

@@ -10,12 +10,14 @@ import {
   loadAll,
   newNote,
   newTag,
+  normalizeTagName,
   parseImport,
   previewMarkdown,
   removeNote,
   removeTag,
   saveNote,
   saveTag,
+  tagNameKey,
   usageBytes,
   type ImportData,
   type Note,
@@ -2024,7 +2026,7 @@ function openTagSheet(): void {
 }
 
 async function submitTagForm(): Promise<void> {
-  const name = tagFormName.trim();
+  const name = normalizeTagName(tagFormName);
   if (!name) {
     showToast(S.tagNameRequired);
     return;
@@ -2033,7 +2035,7 @@ async function submitTagForm(): Promise<void> {
     showToast(S.tagNameTooLong);
     return;
   }
-  if (tags.some((tag) => tag.id !== tagFormId && tag.name.toLowerCase() === name.toLowerCase())) {
+  if (tags.some((tag) => tag.id !== tagFormId && tagNameKey(tag.name) === tagNameKey(name))) {
     showToast(S.tagNameExists);
     return;
   }
@@ -2058,7 +2060,8 @@ async function submitTagForm(): Promise<void> {
     tagFormId = null;
     tagFormName = "";
     tagFormColor = null;
-    closeSheet();
+    redrawSheet();
+    render();
   } catch (error) {
     if (existing && before) {
       existing.name = before.name;
@@ -2235,12 +2238,23 @@ async function mergeImport(data: ImportData): Promise<{ added: number; updated: 
   let updated = 0;
   let partial = false;
   const tagMap = new Map(tags.map((tag) => [tag.id, tag]));
-  for (const tag of data.tags) {
-    const current = tagMap.get(tag.id);
-    if (current && current.name === tag.name && current.color === tag.color) continue;
+  const nameMap = new Map(tags.map((tag) => [tagNameKey(tag.name), tag]));
+  for (const incomingTag of data.tags) {
+    const key = tagNameKey(incomingTag.name);
+    const byName = nameMap.get(key);
+    if (byName) {
+      tagMap.set(incomingTag.id, byName);
+      continue;
+    }
+    const current = tagMap.get(incomingTag.id);
+    if (current && tagNameKey(current.name) === key && current.color === incomingTag.color) {
+      nameMap.set(key, current);
+      continue;
+    }
     try {
-      await saveTag(tag);
-      tagMap.set(tag.id, tag);
+      await saveTag(incomingTag);
+      tagMap.set(incomingTag.id, incomingTag);
+      nameMap.set(key, incomingTag);
     } catch (error) {
       if (errorCode(error) === "too_fast") {
         partial = true;
@@ -2254,7 +2268,8 @@ async function mergeImport(data: ImportData): Promise<{ added: number; updated: 
     if (partial) break;
     const current = noteMap.get(incoming.id);
     if (current && current.updated >= incoming.updated) continue;
-    const next: Note = { ...incoming, tag: incoming.tag && tagMap.has(incoming.tag) ? incoming.tag : null };
+    const mappedTag = incoming.tag ? tagMap.get(incoming.tag) : undefined;
+    const next: Note = { ...incoming, tag: mappedTag ? mappedTag.id : null };
     try {
       await saveNote(next);
       if (current) updated += 1;
