@@ -334,27 +334,6 @@ function noteCard(note: Note): HTMLButtonElement {
   const body = previewMarkdown(note.text);
   if (title) card.classList.add("has-title");
 
-  if (tag || (note.pinned && note.deleted === null)) {
-    const top = document.createElement("div");
-    top.className = "note-top";
-    if (tag) {
-      const dot = document.createElement("span");
-      dot.className = "dot";
-      dot.dataset.color = tag.color;
-      const name = document.createElement("span");
-      name.className = "note-tag";
-      name.textContent = tag.name;
-      top.append(dot, name);
-    }
-    if (note.pinned && note.deleted === null) {
-      const pin = document.createElement("span");
-      pin.className = "pin-badge";
-      pin.textContent = S.pinnedOn;
-      top.append(pin);
-    }
-    card.append(top);
-  }
-
   if (title) {
     const titleEl = document.createElement("div");
     titleEl.className = "note-title";
@@ -376,6 +355,24 @@ function noteCard(note: Note): HTMLButtonElement {
   const stamp = view === "trash" ? note.deleted ?? note.updated : view === "archive" ? note.archived ?? note.updated : note.updated;
   when.textContent = formatWhen(stamp, lang);
   foot.append(when);
+  if (note.pinned && note.deleted === null) {
+    const pin = document.createElement("span");
+    pin.className = "pin-mark";
+    pin.textContent = S.pin;
+    foot.append(pin);
+  }
+  if (tag) {
+    const tagEl = document.createElement("span");
+    tagEl.className = "note-tag";
+    const dot = document.createElement("span");
+    dot.className = "dot";
+    dot.dataset.color = tag.color;
+    const name = document.createElement("span");
+    name.className = "note-tag-name";
+    name.textContent = tag.name;
+    tagEl.append(dot, name);
+    foot.append(tagEl);
+  }
   card.append(foot);
 
   card.addEventListener("click", () => openEditor(note.id, false));

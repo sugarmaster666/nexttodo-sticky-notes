@@ -197,7 +197,9 @@ try {
   assert((await count(".note-card")) === 1, "note card shows after the note view closes");
   assert(await browser.evaluate("document.querySelector('.note-card').textContent.includes('测试标题')"), "card shows the title");
   assert(Number(await browser.evaluate("getComputedStyle(document.querySelector('.note-title')).fontWeight")) >= 600, "card title is bold");
-  assert(await browser.evaluate("document.querySelector('.note-card .pin-badge').textContent === '已置顶'"), "card shows a pinned badge");
+  assert(await browser.evaluate("document.querySelector('.note-card .pin-mark').textContent === '置顶'"), "card shows the pinned mark");
+  assert(await browser.evaluate("document.querySelector('.note-card .note-foot .note-tag') !== null"), "card tag sits in the footer row");
+  assert(await browser.evaluate("getComputedStyle(document.querySelector('.note-card')).height === '156px'"), "cards have a fixed height");
   assert(await browser.evaluate("document.querySelector('.note-card .note-text').tagName === 'NT-MARKDOWN'"), "card preview renders Markdown");
   assert(await browser.evaluate("document.querySelector('.note-card .note-text').getAttribute('text').includes('- [x] 任务一')"), "card preview keeps the Markdown source of the note");
 

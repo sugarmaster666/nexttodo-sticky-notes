@@ -235,7 +235,8 @@ body {
   flex-direction: column;
   align-items: stretch;
   gap: 6px;
-  min-height: 118px;
+  height: 156px;
+  min-height: 156px;
   padding: 12px;
   border: 0;
   border-radius: var(--nt-radius);
@@ -268,16 +269,23 @@ body {
   transform: scale(0.98);
 }
 
-.note-top {
-  display: flex;
+.note-tag {
+  flex: none;
+  display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
+  max-width: 55%;
   min-width: 0;
   font-size: 12px;
   color: var(--nt-text-variant);
 }
 
-.note-tag {
+.note-tag .dot {
+  width: 8px;
+  height: 8px;
+}
+
+.note-tag-name {
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
@@ -295,31 +303,23 @@ body {
   line-height: 1.35;
 }
 
-.note-card.has-title .note-text {
-  max-height: 6.6em;
-}
-
-.pin-badge {
+.pin-mark {
   flex: none;
-  margin-left: auto;
-  padding: 2px 7px;
-  border-radius: var(--nt-radius-button);
-  background: var(--nt-primary-container);
-  color: var(--nt-on-primary-container);
   font-size: 11px;
   font-weight: 600;
-  line-height: 1.4;
+  color: var(--nt-primary);
 }
 
 .note-text {
   flex: 1 1 auto;
   min-height: 0;
   display: block;
-  max-height: 9em;
   overflow: hidden;
   pointer-events: none;
   font-size: 14px;
   line-height: 1.5;
+  -webkit-mask-image: linear-gradient(to bottom, var(--nt-text) calc(100% - 1.6em), transparent);
+  mask-image: linear-gradient(to bottom, var(--nt-text) calc(100% - 1.6em), transparent);
 }
 
 .note-foot {
@@ -411,6 +411,7 @@ body {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  --note-line: var(--nt-outline-variant);
   border-radius: var(--nt-radius);
   background: var(--nt-group);
   box-shadow: var(--nt-card-edge);
@@ -430,6 +431,10 @@ body {
 
 .note-paper[data-color]::before {
   display: block;
+}
+
+.note-paper[data-color] {
+  --note-line: var(--note-color);
 }
 
 .entries-view,
@@ -459,7 +464,7 @@ body {
 }
 
 .entry + .entry {
-  border-top: 0.5px solid var(--nt-outline-variant);
+  border-top: 1px solid var(--note-line);
 }
 
 .entry-body {
@@ -489,7 +494,7 @@ body {
   min-height: 44px;
   padding: 0 4px;
   border: 0;
-  border-bottom: 0.5px solid var(--nt-outline-variant);
+  border-bottom: 1px solid var(--note-line);
   border-radius: 0;
   background: transparent;
   color: var(--nt-primary);
@@ -508,7 +513,7 @@ body {
 }
 
 .entry-edit + .entry-edit {
-  border-top: 0.5px solid var(--nt-outline-variant);
+  border-top: 1px solid var(--note-line);
 }
 
 .entry-handle,
