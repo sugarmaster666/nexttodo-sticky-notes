@@ -5,7 +5,7 @@
     "en": "Jot down thoughts as entry or free notes, color by tag, with Markdown, search and pinning"
   },
   "author": { "name": "sugarmaster666" },
-  "version": "1.5.0",
+  "version": "1.5.1",
   "api": "1.2",
   "categories": ["tool"],
   "icon": "icon.svg",

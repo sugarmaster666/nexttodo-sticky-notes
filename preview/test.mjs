@@ -635,7 +635,8 @@ try {
   await browser.waitFor("document.querySelectorAll('.note-card').length === 4");
   const titles = () => browser.evaluate("[...document.querySelectorAll('.note-card')].map((el) => el.querySelector('.note-title')?.textContent ?? '')");
   assert(JSON.stringify(await titles()) === JSON.stringify(["最旧创建但最新修改", "中间创建中间修改", "未分类居中", "最新创建但最旧修改"]), "notes sort by modified time by default");
-  assert(await browser.evaluate("document.querySelector('.note-created').textContent.startsWith('创建 ') && document.querySelector('.note-when').textContent.startsWith('修改 ')"), "cards show both created and modified times");
+  assert(await browser.evaluate("!document.querySelector('.note-card .note-created') && document.querySelector('.note-card .note-when').textContent.length > 0"), "cards show only the modified time");
+  assert(await browser.evaluate("!document.querySelector('.note-card .note-when').textContent.startsWith('修改 ')"), "the card modified time has no label");
   await browser.evaluate("window.__mock.nextChoose = 'created'");
   await click("#sort-btn");
   await browser.wait(150);
@@ -646,7 +647,8 @@ try {
   assert(JSON.stringify(await titles()) === JSON.stringify(["中间创建中间修改", "最新创建但最旧修改", "最旧创建但最新修改", "未分类居中"]), "sorting by color works");
   await click(".note-card");
   await browser.waitFor(`document.querySelector('#app').dataset.view === "note-view"`);
-  assert(await browser.evaluate("document.querySelector('#meta-left').textContent.startsWith('创建 ') && document.querySelector('#meta-time').textContent.startsWith('修改 ')"), "the note shows both created and modified times");
+  assert(await browser.evaluate("document.querySelector('#meta-left').textContent === '' && document.querySelector('#meta-time').textContent.length > 0 && !document.querySelector('#meta-time').textContent.startsWith('修改 ')"), "the note top shows only the modified time without a label");
+  assert(await browser.evaluate("document.querySelector('#created').textContent.startsWith('创建 ') && document.querySelector('#foot-sep').hidden === false"), "the footer shows the created time next to the character count");
   await browser.evaluate("window.__mock.back()");
   await browser.waitFor(`document.querySelector('#app').dataset.view === "list"`);
 

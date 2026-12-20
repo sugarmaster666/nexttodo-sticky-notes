@@ -333,18 +333,8 @@ body {
   color: var(--nt-text-variant);
 }
 
-.note-times {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  font-size: 11px;
-  line-height: 1.3;
-}
-
-.note-created,
 .note-when {
+  flex: 1;
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
@@ -760,6 +750,24 @@ body {
   padding: 8px 2px 0;
   font-size: 13px;
   color: var(--nt-text-variant);
+}
+
+.foot-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.foot-left #count {
+  flex: none;
+}
+
+.foot-left #created {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 /* -------------------------------------------------------------- sheets */

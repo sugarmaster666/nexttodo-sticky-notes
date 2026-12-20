@@ -83,6 +83,8 @@ const ui = {
   fmtUndo: $<HTMLButtonElement>("#fmt-undo"),
   editorFoot: $("#editor-foot"),
   count: $("#count"),
+  footSep: $("#foot-sep"),
+  created: $("#created"),
   status: $("#status"),
   fab: $("#fab"),
   overlay: $("#overlay"),
@@ -437,18 +439,10 @@ function noteCard(note: Note): HTMLButtonElement {
 
   const foot = document.createElement("div");
   foot.className = "note-foot";
-  const times = document.createElement("span");
-  times.className = "note-times";
-  const created = document.createElement("span");
-  created.className = "note-created";
-  const createdWhen = formatWhen(note.created, lang);
-  created.textContent = createdWhen ? `${S.createdLabel} ${createdWhen}` : "";
   const when = document.createElement("span");
   when.className = "note-when";
-  const updatedWhen = formatWhen(note.updated, lang);
-  when.textContent = updatedWhen ? `${S.updatedLabel} ${updatedWhen}` : "";
-  times.append(created, when);
-  foot.append(times);
+  when.textContent = formatWhen(note.updated, lang);
+  foot.append(when);
   if (note.pinned && note.deleted === null) {
     const pin = document.createElement("span");
     pin.className = "pin-mark";
@@ -585,7 +579,11 @@ function updateSelectionUi(list: Note[]): void {
 
 function updateCount(): void {
   const note = editingNote();
-  if (note) ui.count.textContent = fmt(S.chars, { n: note.text.length });
+  if (!note) return;
+  ui.count.textContent = fmt(S.chars, { n: note.text.length });
+  const created = formatWhen(note.created, lang);
+  ui.created.textContent = created ? `${S.createdLabel} ${created}` : "";
+  ui.footSep.hidden = !created;
 }
 
 function setStatus(text: string): void {
@@ -614,10 +612,8 @@ function renderNote(): void {
   ui.noteMeta.hidden = editing;
   ui.editorFoot.hidden = editing;
   if (!editing) {
-    const createdWhen = formatWhen(note.created, lang);
-    const updatedWhen = formatWhen(note.updated, lang);
-    ui.metaLeft.textContent = createdWhen ? `${S.createdLabel} ${createdWhen}` : "";
-    ui.metaTime.textContent = updatedWhen ? `${S.updatedLabel} ${updatedWhen}` : "";
+    ui.metaLeft.textContent = "";
+    ui.metaTime.textContent = formatWhen(note.updated, lang);
     ui.entriesView.hidden = false;
     ui.entriesEdit.hidden = true;
     ui.formatBar.hidden = true;
