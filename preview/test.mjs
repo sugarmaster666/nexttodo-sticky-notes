@@ -238,6 +238,7 @@ try {
   assert(await browser.evaluate("getComputedStyle(document.querySelector('.note-card')).height === '156px'"), "cards have a fixed height");
   assert(await browser.evaluate("document.querySelector('.note-card .note-text').tagName === 'NT-MARKDOWN'"), "card preview renders Markdown");
   assert(await browser.evaluate("document.querySelector('.note-card .note-text').getAttribute('text').includes('- [x] 任务一')"), "card preview keeps the Markdown source of the note");
+  assert(await browser.evaluate("document.querySelector('.note-card .note-text').getAttribute('text') === '- [x] 任务一\\n- 第二条便签'"), "card preview bullets plain entries and keeps existing list markers");
 
   // A title-only note is saved, shown and can be opened again.
   await startNote("条目便签");
@@ -439,6 +440,11 @@ try {
   await browser.waitFor(`document.querySelector('#app').dataset.view === "note-view"`);
   assert((await count("#entries-view .text-body")) === 1, "a free note shows one rendered body");
   assert((await count("#entries-view .entry")) === 0, "a free note has no entry rows");
+  await browser.evaluate("window.__mock.back()");
+  await browser.waitFor(`document.querySelector('#app').dataset.view === "list"`);
+  assert(await browser.evaluate(`[...document.querySelectorAll('.note-card')].find((el) => el.textContent.includes('整篇测试')).querySelector('.note-text').getAttribute('text') === '第一段\\n第二段'`), "free note card preview does not add entry bullets");
+  await browser.evaluate(`[...document.querySelectorAll('.note-card')].find((el) => el.textContent.includes('整篇测试')).click()`);
+  await browser.waitFor(`document.querySelector('#app').dataset.view === "note-view"`);
   await click("#more-btn");
   await clickText(".menu-row", "转为条目便签");
   await browser.waitFor(`window.__mock.storage.keys().some((key) => key.startsWith('note:') && window.__mock.storage.get(key).title === '整篇测试' && window.__mock.storage.get(key).kind === 'entries')`, 6000);
@@ -609,6 +615,40 @@ try {
   assert(new Set(uniqueTagNames).size === uniqueTagNames.length, "tag names stay unique after loading");
   await click("#sheet-close");
   await browser.waitFor("document.querySelector('#overlay').hidden");
+
+  // Sorting by modified time, created time and colour, with both times on cards.
+  await browser.navigate(`${server.url}/preview/page.html?fresh=1&lang=zh`);
+  await browser.waitFor("!document.querySelector('#empty').hidden");
+  await browser.evaluate(`(async () => {
+    const set = (key, value) => window.__mock.storage.set(key, value);
+    await set("tag:red", { v: 1, id: "red", name: "红", color: "red", created: 1 });
+    await set("tag:blue", { v: 1, id: "blue", name: "蓝", color: "blue", created: 2 });
+    await set("tag:green", { v: 1, id: "green", name: "绿", color: "green", created: 3 });
+    const note = (id, title, created, updated, tag) => ({ v: 1, id, kind: "entries", title, text: title, tag, created, updated, pinned: false, archived: null, deleted: null });
+    await set("note:old", note("old", "最旧创建但最新修改", 1000, 5000, "red"));
+    await set("note:new", note("new", "最新创建但最旧修改", 3000, 2000, "blue"));
+    await set("note:mid", note("mid", "中间创建中间修改", 2000, 3000, "green"));
+    await set("note:none", note("none", "未分类居中", 2500, 2500, null));
+    return true;
+  })()`);
+  await browser.navigate(`${server.url}/preview/page.html?lang=zh`);
+  await browser.waitFor("document.querySelectorAll('.note-card').length === 4");
+  const titles = () => browser.evaluate("[...document.querySelectorAll('.note-card')].map((el) => el.querySelector('.note-title')?.textContent ?? '')");
+  assert(JSON.stringify(await titles()) === JSON.stringify(["最旧创建但最新修改", "中间创建中间修改", "未分类居中", "最新创建但最旧修改"]), "notes sort by modified time by default");
+  assert(await browser.evaluate("document.querySelector('.note-created').textContent.startsWith('创建 ') && document.querySelector('.note-when').textContent.startsWith('修改 ')"), "cards show both created and modified times");
+  await browser.evaluate("window.__mock.nextChoose = 'created'");
+  await click("#sort-btn");
+  await browser.wait(150);
+  assert(JSON.stringify(await titles()) === JSON.stringify(["最新创建但最旧修改", "未分类居中", "中间创建中间修改", "最旧创建但最新修改"]), "sorting by created time works");
+  await browser.evaluate("window.__mock.nextChoose = 'color'");
+  await click("#sort-btn");
+  await browser.wait(150);
+  assert(JSON.stringify(await titles()) === JSON.stringify(["中间创建中间修改", "最新创建但最旧修改", "最旧创建但最新修改", "未分类居中"]), "sorting by color works");
+  await click(".note-card");
+  await browser.waitFor(`document.querySelector('#app').dataset.view === "note-view"`);
+  assert(await browser.evaluate("document.querySelector('#meta-left').textContent.startsWith('创建 ') && document.querySelector('#meta-time').textContent.startsWith('修改 ')"), "the note shows both created and modified times");
+  await browser.evaluate("window.__mock.back()");
+  await browser.waitFor(`document.querySelector('#app').dataset.view === "list"`);
 
   /* ---------------------------------------------------------------- panel */
   await browser.navigate(`${server.url}/preview/panel.html?seed=1&place=panel&lang=zh`);

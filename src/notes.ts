@@ -227,13 +227,18 @@ export function plainPreview(markdown: string): string {
     .trim();
 }
 
-/** The start of a note, for a card that renders Markdown: a few entries, each kept short. */
-export function previewMarkdown(text: string): string {
+const ENTRY_LIST = /^\s*(?:[-*+]\s+|\d+\.\s+)/;
+
+/** The start of a note for a card that renders Markdown: a few lines, each kept short, with a bullet on plain entries. */
+export function previewMarkdown(text: string, kind: NoteKind = "text"): string {
   return text
     .split(/\r?\n/)
     .filter((line) => line.trim() !== "")
     .slice(0, 6)
-    .map((line) => (line.length > 200 ? `${line.slice(0, 200)}…` : line))
+    .map((line) => {
+      const short = line.length > 200 ? `${line.slice(0, 200)}…` : line;
+      return kind === "entries" && !ENTRY_LIST.test(line) ? `- ${short}` : short;
+    })
     .join("\n");
 }
 

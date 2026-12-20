@@ -45,6 +45,7 @@ const ui = {
   pinLabel: $("#pin-label"),
   modeBtn: $("#mode-btn"),
   modeIcon: $("#mode-icon"),
+  sortBtn: $<HTMLButtonElement>("#sort-btn"),
   tagsBtn: $("#tags-btn"),
   moreBtn: $("#more-btn"),
   listView: $("#list-view"),
@@ -100,6 +101,7 @@ let view: "list" | "archive" | "trash" = "list";
 let filter: "all" | "none" | string = "all";
 let query = "";
 let selecting = false;
+let sortMode: "updated" | "created" | "color" = "updated";
 let selectedIds = new Set<string>();
 let selectDrop: (() => void) | null = null;
 let suppressCardClickUntil = 0;
@@ -256,6 +258,7 @@ function applyStaticText(): void {
     [ui.fmtOutdent, S.fmtOutdent],
     [ui.fmtIndent, S.fmtIndent],
     [ui.fmtUndo, S.fmtUndo],
+    [ui.sortBtn, S.sortTitle],
   ];
   for (const [button, label] of labels) {
     button.setAttribute("aria-label", label);
@@ -269,6 +272,7 @@ function renderHeader(): void {
     ui.selectBar.hidden = true;
     ui.searchRow.hidden = true;
     ui.titleInput.hidden = false;
+    ui.sortBtn.hidden = true;
     ui.tagsBtn.hidden = true;
     ui.moreBtn.hidden = false;
     const note = editingNote();
@@ -295,6 +299,7 @@ function renderHeader(): void {
   if (selecting) {
     ui.searchRow.hidden = true;
     ui.titleInput.hidden = true;
+    ui.sortBtn.hidden = true;
     ui.tagsBtn.hidden = true;
     ui.moreBtn.hidden = true;
     ui.pin.hidden = true;
@@ -303,10 +308,23 @@ function renderHeader(): void {
   }
   ui.searchRow.hidden = false;
   ui.titleInput.hidden = true;
+  ui.sortBtn.hidden = view !== "list";
   ui.tagsBtn.hidden = view !== "list";
   ui.moreBtn.hidden = false;
   ui.pin.hidden = true;
   ui.modeBtn.hidden = true;
+}
+
+function compareNotes(a: Note, b: Note): number {
+  if (sortMode === "created") return b.created - a.created || b.updated - a.updated;
+  if (sortMode === "color") {
+    const colorA = tagOf(a.tag)?.color;
+    const colorB = tagOf(b.tag)?.color;
+    const rankA = colorA ? COLORS.indexOf(colorA) : COLORS.length + 1;
+    const rankB = colorB ? COLORS.indexOf(colorB) : COLORS.length + 1;
+    return rankA - rankB || b.updated - a.updated || b.created - a.created;
+  }
+  return b.updated - a.updated || b.created - a.created;
 }
 
 function visibleNotes(): Note[] {
@@ -331,7 +349,7 @@ function visibleNotes(): Note[] {
   }
   if (view === "trash") list.sort((a, b) => (b.deleted ?? 0) - (a.deleted ?? 0));
   else if (view === "archive") list.sort((a, b) => (b.archived ?? 0) - (a.archived ?? 0));
-  else list.sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updated - a.updated);
+  else list.sort((a, b) => Number(b.pinned) - Number(a.pinned) || compareNotes(a, b));
   return list;
 }
 
@@ -400,7 +418,7 @@ function noteCard(note: Note): HTMLButtonElement {
   const tag = tagOf(note.tag);
   if (tag) card.dataset.color = tag.color;
   const title = note.title.trim();
-  const body = previewMarkdown(note.text);
+  const body = previewMarkdown(note.text, note.kind);
   if (title) card.classList.add("has-title");
 
   if (title) {
@@ -419,11 +437,18 @@ function noteCard(note: Note): HTMLButtonElement {
 
   const foot = document.createElement("div");
   foot.className = "note-foot";
+  const times = document.createElement("span");
+  times.className = "note-times";
+  const created = document.createElement("span");
+  created.className = "note-created";
+  const createdWhen = formatWhen(note.created, lang);
+  created.textContent = createdWhen ? `${S.createdLabel} ${createdWhen}` : "";
   const when = document.createElement("span");
   when.className = "note-when";
-  const stamp = view === "trash" ? note.deleted ?? note.updated : view === "archive" ? note.archived ?? note.updated : note.updated;
-  when.textContent = formatWhen(stamp, lang);
-  foot.append(when);
+  const updatedWhen = formatWhen(note.updated, lang);
+  when.textContent = updatedWhen ? `${S.updatedLabel} ${updatedWhen}` : "";
+  times.append(created, when);
+  foot.append(times);
   if (note.pinned && note.deleted === null) {
     const pin = document.createElement("span");
     pin.className = "pin-mark";
@@ -589,8 +614,10 @@ function renderNote(): void {
   ui.noteMeta.hidden = editing;
   ui.editorFoot.hidden = editing;
   if (!editing) {
-    ui.metaLeft.textContent = "";
-    ui.metaTime.textContent = formatWhen(note.updated, lang);
+    const createdWhen = formatWhen(note.created, lang);
+    const updatedWhen = formatWhen(note.updated, lang);
+    ui.metaLeft.textContent = createdWhen ? `${S.createdLabel} ${createdWhen}` : "";
+    ui.metaTime.textContent = updatedWhen ? `${S.updatedLabel} ${updatedWhen}` : "";
     ui.entriesView.hidden = false;
     ui.entriesEdit.hidden = true;
     ui.formatBar.hidden = true;
@@ -1653,6 +1680,20 @@ function openMoreSheet(): void {
   else openSheet("more", buildListMenu);
 }
 
+async function openSortMenu(): Promise<void> {
+  const check = (mode: typeof sortMode) => (sortMode === mode ? "✓ " : "");
+  const options = [
+    { value: "updated", label: `${check("updated")}${S.sortUpdated}` },
+    { value: "created", label: `${check("created")}${S.sortCreated}` },
+    { value: "color", label: `${check("color")}${S.sortColor}` },
+  ];
+  const choice = await nt.ui.choose(options, { at: ui.sortBtn });
+  if (choice === "updated" || choice === "created" || choice === "color") {
+    sortMode = choice;
+    render();
+  }
+}
+
 function kindOption(icon: string, title: string, hint: string, onPick: () => void): HTMLButtonElement {
   const button = document.createElement("button");
   button.type = "button";
@@ -2374,6 +2415,7 @@ function setView(next: "list" | "archive" | "trash"): void {
 /* ------------------------------------------------------------------ events */
 
 ui.pin.addEventListener("click", togglePin);
+ui.sortBtn.addEventListener("click", () => void openSortMenu());
 ui.selectClose.addEventListener("click", () => stopSelecting());
 ui.selectAll.addEventListener("click", () => {
   if (!selecting) return;
