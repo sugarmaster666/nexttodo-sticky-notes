@@ -32,6 +32,12 @@ const setValue = (selector, value) =>
     el.dispatchEvent(new Event("input", { bubbles: true }));
     return true;
   })()`);
+const startNote = async (kind) => {
+  await click("#fab");
+  await browser.waitFor("!document.querySelector('#overlay').hidden");
+  await clickText(".kind-option", kind);
+  await browser.waitFor(`document.querySelector('#app').dataset.view === "note-edit"`);
+};
 const keys = () => browser.evaluate("window.__mock.storage.keys()");
 const get = (key) => browser.evaluate(`window.__mock.storage.get(${JSON.stringify(key)})`);
 const count = (selector) => browser.evaluate(`document.querySelectorAll(${JSON.stringify(selector)}).length`);
@@ -115,6 +121,10 @@ try {
 
   // New note opens in entry editing mode with one entry.
   await click("#fab");
+  await browser.waitFor("!document.querySelector('#overlay').hidden");
+  assert((await count(".kind-option")) === 2, "New note asks which kind of note to make");
+  assert(await browser.evaluate("[...document.querySelectorAll('.kind-option')].some((el) => el.textContent.includes('整篇便签'))"), "the choice includes a free note");
+  await clickText(".kind-option", "条目便签");
   await browser.waitFor(`document.querySelector('#app').dataset.view === "note-edit"`);
   assert((await count(".entry-input")) === 1, "new note opens with one entry field");
   assert((await browser.evaluate("document.querySelector('#pin-label').textContent")) === "置顶", "pin button has a text label");
@@ -205,8 +215,7 @@ try {
   assert(await browser.evaluate("document.querySelector('.note-card .note-text').getAttribute('text').includes('- [x] 任务一')"), "card preview keeps the Markdown source of the note");
 
   // A title-only note is saved, shown and can be opened again.
-  await click("#fab");
-  await browser.waitFor(`document.querySelector('#app').dataset.view === "note-edit"`);
+  await startNote("条目便签");
   await setValue("#title-input", "只有标题");
   await browser.waitFor("window.__mock.storage.keys().filter((key) => key.startsWith('note:')).some((key) => window.__mock.storage.get(key).title === '只有标题')", 6000);
   await click("#mode-btn");
@@ -378,6 +387,34 @@ try {
   await browser.evaluate("window.__mock.back()");
   await browser.waitFor(`document.querySelector('#app').dataset.view === "list"`);
 
+  // Free note: one text box, blank lines kept, and converting between kinds.
+  await startNote("整篇便签");
+  assert(await browser.evaluate("document.querySelector('.text-edit .text-input') !== null"), "a free note opens one text box");
+  assert(await browser.evaluate("document.querySelector('#add-entry').hidden === true"), "a free note has no Add item button");
+  await setValue("#title-input", "整篇测试");
+  const freeText = "第一段\n\n第二段";
+  await browser.evaluate(`(() => {
+    const el = document.querySelector('.text-input');
+    el.value = ${JSON.stringify(freeText)};
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+  await browser.waitFor(`window.__mock.storage.keys().some((key) => key.startsWith('note:') && window.__mock.storage.get(key).title === '整篇测试' && window.__mock.storage.get(key).kind === 'text' && window.__mock.storage.get(key).text.includes('\\n\\n'))`, 6000);
+  assert(true, "free note keeps blank lines and saves as a text note");
+  await click("#mode-btn");
+  await browser.waitFor(`document.querySelector('#app').dataset.view === "note-view"`);
+  assert((await count("#entries-view .text-body")) === 1, "a free note shows one rendered body");
+  assert((await count("#entries-view .entry")) === 0, "a free note has no entry rows");
+  await click("#more-btn");
+  await clickText(".menu-row", "转为条目便签");
+  await browser.waitFor(`window.__mock.storage.keys().some((key) => key.startsWith('note:') && window.__mock.storage.get(key).title === '整篇测试' && window.__mock.storage.get(key).kind === 'entries')`, 6000);
+  assert((await count("#entries-view .entry")) === 2, "turning a free note into entries splits its lines");
+  await click("#more-btn");
+  assert(await browser.evaluate("[...document.querySelectorAll('.menu-row')].some((el) => el.textContent.includes('转为整篇便签'))"), "an entry note offers turning back into a free note");
+  await click("#sheet-close");
+  await browser.waitFor("document.querySelector('#overlay').hidden");
+  await browser.evaluate("window.__mock.back()");
+  await browser.waitFor(`document.querySelector('#app').dataset.view === "list"`);
+
   // Language switch.
   await browser.evaluate(`window.__mock.setContext({ language: "en" })`);
   await browser.waitFor(`document.querySelector('#search').placeholder === "Search notes"`);
@@ -408,6 +445,7 @@ try {
   assert(panelNote !== null, "panel quick note is saved");
   assert(panelNote.tag === "t4", "panel quick note keeps the selected tag");
   assert(panelNote.title === "", "panel quick note has an empty title");
+  assert(panelNote.kind === "text", "panel quick note is a free note");
   assert((await browser.evaluate("document.querySelector('#text').value")) === "", "panel clears after saving");
 
   const errors = browser.errors.filter((line) => !line.includes("favicon"));

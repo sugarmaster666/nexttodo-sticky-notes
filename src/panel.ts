@@ -144,7 +144,7 @@ async function saveQuick(): Promise<void> {
     showToast(fmt(S.noteTooLong, { n: MAX_TEXT }));
     return;
   }
-  const note = newNote(selectedTag);
+  const note = newNote(selectedTag, "text");
   note.text = text;
   saving = true;
   ui.save.setAttribute("disabled", "");

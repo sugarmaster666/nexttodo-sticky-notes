@@ -18,8 +18,12 @@ export const COLORS = [
 
 export type NoteColor = (typeof COLORS)[number];
 
+/** Entry notes keep one item per line; text notes are one free-flowing piece of Markdown. */
+export type NoteKind = "entries" | "text";
+
 export interface Note {
   id: string;
+  kind: NoteKind;
   title: string;
   text: string;
   tag: string | null;
@@ -64,6 +68,7 @@ function parseNote(raw: unknown, id: string): Note | null {
   const created = finite(value.created, 0);
   return {
     id,
+    kind: value.kind === "text" ? "text" : "entries",
     title: typeof value.title === "string" ? value.title.trim().slice(0, MAX_TITLE) : "",
     text: value.text,
     tag: typeof value.tag === "string" && value.tag ? value.tag : null,
@@ -92,6 +97,7 @@ function storedNote(note: Note) {
   return {
     v: 1,
     id: note.id,
+    kind: note.kind,
     title: note.title,
     text: note.text,
     tag: note.tag,
@@ -157,9 +163,9 @@ export async function removeTag(id: string): Promise<void> {
   await nt.storage.remove(TAG_PREFIX + id);
 }
 
-export function newNote(tag: string | null = null): Note {
+export function newNote(tag: string | null = null, kind: NoteKind = "entries"): Note {
   const now = Date.now();
-  return { id: nt.id(), title: "", text: "", tag, created: now, updated: now, pinned: false, archived: null, deleted: null };
+  return { id: nt.id(), kind, title: "", text: "", tag, created: now, updated: now, pinned: false, archived: null, deleted: null };
 }
 
 export function newTag(name: string, color: NoteColor): Tag {

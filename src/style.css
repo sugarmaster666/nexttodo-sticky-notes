@@ -558,6 +558,25 @@ body {
   background: var(--nt-surface-container);
 }
 
+.text-edit {
+  padding: 0;
+  border: 0;
+}
+
+.text-input {
+  width: 100%;
+  min-height: 180px;
+  padding: 12px 4px;
+  font-size: 17px;
+  line-height: var(--nt-line-height, 1.6);
+}
+
+.text-body {
+  display: block;
+  padding: 6px 2px;
+  font-size: 17px;
+}
+
 .format-bar {
   flex: none;
   display: flex;
@@ -706,6 +725,55 @@ body {
 
 .menu-row.danger {
   color: var(--nt-error);
+}
+
+.kind-option {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 64px;
+  padding: 12px 14px;
+  border: 0;
+  border-radius: var(--nt-radius-small);
+  background: transparent;
+  color: var(--nt-text);
+  text-align: left;
+  white-space: normal;
+  cursor: pointer;
+}
+
+.kind-option + .kind-option {
+  margin-top: 4px;
+}
+
+.kind-option:hover {
+  background: var(--nt-press);
+}
+
+.kind-option > nt-icon {
+  flex: none;
+  color: var(--nt-primary);
+}
+
+.kind-option-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.kind-option-title {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.kind-option-sub {
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.4;
+  color: var(--nt-text-variant);
 }
 
 /* --------------------------------------------------------------- tags */

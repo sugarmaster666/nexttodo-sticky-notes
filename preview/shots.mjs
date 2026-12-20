@@ -40,6 +40,14 @@ try {
   await browser.screenshot(join(root, "screenshot-editor.png"));
   console.log("screenshot-editor.png");
 
+  await browser.navigate(`${server.url}/preview/page.html?demo=1&lang=zh&chrome=1`);
+  await browser.waitFor(`document.querySelectorAll('.note-card').length > 0`);
+  await browser.evaluate("document.querySelector('#fab').click()");
+  await browser.waitFor("!document.querySelector('#overlay').hidden");
+  await browser.wait(300);
+  await browser.screenshot(join(root, "screenshot-new.png"));
+  console.log("screenshot-new.png");
+
   await shot("phone-light.png", "/preview/page.html?demo=1&lang=zh&chrome=1", { ready: `document.querySelectorAll('.note-card').length > 0` });
   await shot("phone-dark.png", "/preview/page.html?demo=1&lang=zh&dark=1&chrome=1", { ready: `document.querySelectorAll('.note-card').length > 0` });
   await shot("phone-en.png", "/preview/page.html?demo=1&lang=en&chrome=1", { ready: `document.querySelectorAll('.note-card').length > 0` });

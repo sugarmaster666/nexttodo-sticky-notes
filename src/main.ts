@@ -21,6 +21,7 @@ import {
   type ImportData,
   type Note,
   type NoteColor,
+  type NoteKind,
   type Tag,
 } from "./notes";
 import { colorName, dict, fmt, langOf, type Lang, type Strings } from "./i18n";
@@ -416,6 +417,7 @@ function renderNote(): void {
   if (!note) return;
   const readOnly = note.deleted !== null;
   const editing = noteMode === "edit" && !readOnly;
+  ui.addEntry.hidden = note.kind === "text";
   ui.titleInput.readOnly = readOnly;
   ui.tagPicker.hidden = readOnly || editing;
   if (!readOnly && !editing) {
@@ -437,20 +439,46 @@ function renderNote(): void {
     ui.entriesView.hidden = false;
     ui.entriesEdit.hidden = true;
     ui.formatBar.hidden = true;
-    renderEntriesView(readOnly);
+    renderEntriesView(readOnly, note.kind);
   } else {
     ui.metaLeft.textContent = S.editingNow;
     ui.metaTime.textContent = formatWhen(note.updated, lang);
     ui.entriesView.hidden = true;
     ui.entriesEdit.hidden = false;
     ui.formatBar.hidden = false;
-    renderEntriesEdit();
+    renderEntriesEdit(note.kind);
   }
   ui.fmtUndo.disabled = undoStack.length === 0;
   updateCount();
 }
 
-function renderEntriesView(readOnly: boolean): void {
+function renderEntriesView(readOnly: boolean, kind: NoteKind): void {
+  if (kind === "text") {
+    const text = entries[0] ?? "";
+    if (text.trim() === "") {
+      const empty = document.createElement("p");
+      empty.className = "entries-empty";
+      empty.textContent = S.noText;
+      ui.entriesView.replaceChildren(empty);
+      return;
+    }
+    const markdown = document.createElement("nt-markdown");
+    markdown.className = "text-body";
+    markdown.setAttribute("text", text);
+    if (!readOnly) markdown.setAttribute("checkable", "");
+    markdown.addEventListener("change", (event) => {
+      const detail = (event as CustomEvent<{ text?: string }>).detail;
+      const next = typeof detail?.text === "string" ? detail.text : "";
+      if (!next || next === entries[0]) return;
+      pushUndo({ entries: [...entries], index: 0, start: 0, end: 0 });
+      entries[0] = next;
+      syncEntriesToNote();
+      updateCount();
+      scheduleSave();
+    });
+    ui.entriesView.replaceChildren(markdown);
+    return;
+  }
   if (entries.length === 0) {
     const empty = document.createElement("p");
     empty.className = "entries-empty";
@@ -493,16 +521,27 @@ function renderEntriesView(readOnly: boolean): void {
   ui.entriesView.replaceChildren(...rows);
 }
 
-function renderEntriesEdit(): void {
-  if (entries.length === 0) entries = [""];
+function renderEntriesEdit(kind: NoteKind): void {
   const list = ui.entriesEditList;
-  if (editDomDirty || list.children.length !== entries.length) {
-    list.replaceChildren(...entries.map((entry, index) => createEntryEditRow(entry, index)));
-    editDomDirty = false;
+  if (kind === "text") {
+    if (entries.length !== 1) entries = [entries.join("\n")];
+    if (editDomDirty || !list.querySelector(".text-edit")) {
+      list.replaceChildren(createTextEditRow(entries[0] ?? ""));
+      editDomDirty = false;
+    } else {
+      const input = list.querySelector<HTMLTextAreaElement>(".text-edit .entry-input");
+      if (input && input.value !== (entries[0] ?? "")) input.value = entries[0] ?? "";
+    }
   } else {
-    for (const input of list.querySelectorAll<HTMLTextAreaElement>(".entry-input")) {
-      const index = Number(input.dataset.index);
-      if (entries[index] !== undefined && input.value !== entries[index]) input.value = entries[index];
+    if (entries.length === 0) entries = [""];
+    if (editDomDirty || list.children.length !== entries.length) {
+      list.replaceChildren(...entries.map((entry, index) => createEntryEditRow(entry, index)));
+      editDomDirty = false;
+    } else {
+      for (const input of list.querySelectorAll<HTMLTextAreaElement>(".entry-input")) {
+        const index = Number(input.dataset.index);
+        if (entries[index] !== undefined && input.value !== entries[index]) input.value = entries[index];
+      }
     }
   }
   for (const input of list.querySelectorAll<HTMLTextAreaElement>(".entry-input")) autoGrow(input);
@@ -543,7 +582,7 @@ function openEditor(id: string, fresh = false): void {
   isNewNote = fresh;
   dirty = false;
   noteMode = fresh && note.deleted === null ? "edit" : "view";
-  entries = splitEntries(note.text);
+  entries = note.kind === "text" ? [note.text] : splitEntries(note.text);
   if (noteMode === "edit" && entries.length === 0) entries = [""];
   activeEntry = 0;
   editDomDirty = true;
@@ -586,7 +625,7 @@ function closeEditorInternal(persist = true): void {
   if (editingId === null) return;
   const id = editingId;
   const note = notes.find((item) => item.id === id);
-  if (note) note.text = joinEntries(entries);
+  if (note) note.text = textFromEntries(note.kind, entries);
   closeSheet();
   if (saveTimer !== undefined) {
     clearTimeout(saveTimer);
@@ -652,9 +691,13 @@ function joinEntries(list: string[]): string {
     .join("\n");
 }
 
+function textFromEntries(kind: NoteKind, list: string[]): string {
+  return kind === "text" ? (list[0] ?? "") : joinEntries(list);
+}
+
 function syncEntriesToNote(): void {
   const note = editingNote();
-  if (note) note.text = joinEntries(entries);
+  if (note) note.text = textFromEntries(note.kind, entries);
 }
 
 function entryInput(index: number): HTMLTextAreaElement | null {
@@ -732,6 +775,32 @@ function createEntryEditRow(entry: string, index: number): HTMLElement {
   remove.append(glyph);
   remove.addEventListener("click", () => deleteEntry(index));
   row.append(handle, input, remove);
+  return row;
+}
+
+function createTextEditRow(entry: string): HTMLElement {
+  const row = document.createElement("div");
+  row.className = "entry-edit text-edit";
+  const input = document.createElement("textarea");
+  input.className = "entry-input text-input";
+  input.dataset.index = "0";
+  input.rows = 4;
+  input.maxLength = MAX_TEXT;
+  input.spellcheck = false;
+  input.placeholder = S.placeholder;
+  input.setAttribute("aria-label", S.editNote);
+  input.value = entry;
+  input.addEventListener("input", () => {
+    entries[0] = input.value;
+    autoGrow(input);
+    syncEntriesToNote();
+    updateCount();
+    scheduleSave();
+  });
+  input.addEventListener("focus", () => {
+    activeEntry = 0;
+  });
+  row.append(input);
   return row;
 }
 
@@ -1011,7 +1080,7 @@ function enterEditMode(focusIndex: number | null = null): void {
   if (!note || note.deleted !== null || noteMode === "edit") return;
   closeSheet();
   noteMode = "edit";
-  entries = splitEntries(note.text);
+  entries = note.kind === "text" ? [note.text] : splitEntries(note.text);
   if (entries.length === 0) entries = [""];
   activeEntry = focusIndex === null ? 0 : Math.max(0, Math.min(focusIndex, entries.length - 1));
   editDomDirty = true;
@@ -1034,7 +1103,7 @@ function exitEditMode(viaBack = false): void {
     editLayerDrop = null;
     if (!viaBack) drop();
   }
-  entries = splitEntries(joinEntries(entries));
+  entries = note.kind === "text" ? [entries[0] ?? ""] : splitEntries(joinEntries(entries));
   syncEntriesToNote();
   noteMode = "view";
   activeEntry = 0;
@@ -1073,9 +1142,9 @@ function refreshNoteBackLayers(): void {
   }
 }
 
-function createNote(): void {
+function createNote(kind: NoteKind): void {
   const preset = filter !== "all" && filter !== "none" && tagOf(filter) ? filter : null;
-  const note = newNote(preset);
+  const note = newNote(preset, kind);
   notes.push(note);
   isNewNote = true;
   openEditor(note.id, true);
@@ -1390,6 +1459,42 @@ function openMoreSheet(): void {
   else openSheet("more", buildListMenu);
 }
 
+function kindOption(icon: string, title: string, hint: string, onPick: () => void): HTMLButtonElement {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "kind-option";
+  const glyph = document.createElement("nt-icon");
+  glyph.setAttribute("name", icon);
+  glyph.setAttribute("size", "24");
+  const texts = document.createElement("span");
+  texts.className = "kind-option-text";
+  const strong = document.createElement("span");
+  strong.className = "kind-option-title";
+  strong.textContent = title;
+  const small = document.createElement("span");
+  small.className = "kind-option-sub";
+  small.textContent = hint;
+  texts.append(strong, small);
+  button.append(glyph, texts);
+  button.addEventListener("click", onPick);
+  return button;
+}
+
+function buildKindSheet(body: HTMLElement): void {
+  body.append(
+    kindOption("list", S.kindEntries, S.kindEntriesHint, () => {
+      closeSheet();
+      createNote("entries");
+    }),
+  );
+  body.append(
+    kindOption("file-text", S.kindText, S.kindTextHint, () => {
+      closeSheet();
+      createNote("text");
+    }),
+  );
+}
+
 function buildListMenu(body: HTMLElement): void {
   if (view === "list") {
     body.append(
@@ -1426,6 +1531,9 @@ function buildEditorMenu(body: HTMLElement): void {
     return;
   }
   body.append(menuButton(note.archived !== null ? S.unarchive : S.archive, "file-text", () => void toggleArchive(note)));
+  if (noteMode === "view") {
+    body.append(menuButton(note.kind === "text" ? S.toEntries : S.toText, "refresh-cw", () => void convertKind(note)));
+  }
   body.append(
     menuButton(S.copyText, "copy", () => {
       const text = note.text;
@@ -1437,6 +1545,23 @@ function buildEditorMenu(body: HTMLElement): void {
     }),
   );
   body.append(menuButton(S.moveToTrash, "trash-2", () => void trashNote(note), true));
+}
+
+async function convertKind(note: Note): Promise<void> {
+  if (note.deleted !== null) return;
+  if (note.kind === "text") {
+    entries = splitEntries(note.text);
+    note.kind = "entries";
+    note.text = joinEntries(entries);
+  } else {
+    entries = [note.text];
+    note.kind = "text";
+  }
+  note.updated = Date.now();
+  closeSheet();
+  render();
+  void saveNoteNow(note);
+  showToast(note.kind === "text" ? S.convertedText : S.convertedEntries);
 }
 
 async function toggleArchive(note: Note): Promise<void> {
@@ -1837,7 +1962,7 @@ async function reload(): Promise<void> {
     } else if (!dirty && remote.updated > local.updated) {
       notes = loaded.notes;
       if (ui.titleInput.value !== remote.title) ui.titleInput.value = remote.title;
-      entries = splitEntries(remote.text);
+      entries = remote.kind === "text" ? [remote.text] : splitEntries(remote.text);
       if (noteMode === "edit" && entries.length === 0) entries = [""];
       activeEntry = Math.max(0, Math.min(activeEntry, Math.max(0, entries.length - 1)));
       editDomDirty = true;
@@ -1884,7 +2009,7 @@ ui.modeBtn.addEventListener("click", () => {
 ui.addEntry.addEventListener("click", addEntry);
 ui.tagsBtn.addEventListener("click", () => openTagSheet());
 ui.moreBtn.addEventListener("click", () => openMoreSheet());
-ui.fab.addEventListener("click", createNote);
+ui.fab.addEventListener("click", () => openSheet("newNote", buildKindSheet));
 ui.titleInput.addEventListener("input", () => {
   const note = editingNote();
   if (!note || note.deleted !== null) return;
