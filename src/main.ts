@@ -12,7 +12,7 @@ import {
   newTag,
   parseImport,
   pickColor,
-  plainPreview,
+  previewMarkdown,
   removeNote,
   removeTag,
   saveNote,
@@ -48,6 +48,7 @@ const ui = {
   empty: $("#empty"),
   editorView: $("#editor-view"),
   tagPicker: $("#tag-picker"),
+  noteMeta: $("#note-meta"),
   metaLeft: $("#meta-left"),
   metaTime: $("#meta-time"),
   entriesView: $("#entries-view"),
@@ -63,6 +64,7 @@ const ui = {
   fmtOutdent: $<HTMLButtonElement>("#fmt-outdent"),
   fmtIndent: $<HTMLButtonElement>("#fmt-indent"),
   fmtUndo: $<HTMLButtonElement>("#fmt-undo"),
+  editorFoot: $("#editor-foot"),
   count: $("#count"),
   status: $("#status"),
   fab: $("#fab"),
@@ -155,13 +157,14 @@ function sortedTags(): Tag[] {
 }
 
 /** One level of NextTodo's back: the phone's back key, the title bar's back, Esc in a dialog. */
-function registerBack(title: string, onBack: () => void): () => void {
+function registerBack(title: string | undefined, onBack: () => void): () => void {
   let active = true;
-  const off = nt.ui.onBack(() => {
+  const handler = () => {
     if (!active) return;
     active = false;
     onBack();
-  }, { title });
+  };
+  const off = title === undefined ? nt.ui.onBack(handler) : nt.ui.onBack(handler, { title });
   return () => {
     if (!active) return;
     active = false;
@@ -209,7 +212,7 @@ function renderHeader(): void {
     ui.tagsBtn.hidden = true;
     ui.moreBtn.hidden = false;
     const note = editingNote();
-    ui.pin.hidden = !note || note.deleted !== null;
+    ui.pin.hidden = !note || note.deleted !== null || noteMode === "edit";
     ui.modeBtn.hidden = !note || note.deleted !== null;
     ui.titleInput.readOnly = !note || note.deleted !== null;
     if (note) {
@@ -327,7 +330,7 @@ function noteCard(note: Note): HTMLButtonElement {
   const tag = tagOf(note.tag);
   if (tag) card.dataset.color = tag.color;
   const title = note.title.trim();
-  const body = plainPreview(note.text);
+  const body = previewMarkdown(note.text);
   if (title) card.classList.add("has-title");
 
   if (tag || (note.pinned && note.deleted === null)) {
@@ -359,9 +362,9 @@ function noteCard(note: Note): HTMLButtonElement {
   }
 
   if (body) {
-    const text = document.createElement("div");
+    const text = document.createElement("nt-markdown");
     text.className = "note-text";
-    text.textContent = body;
+    text.setAttribute("text", body);
     card.append(text);
   }
 
@@ -415,9 +418,10 @@ function renderNote(): void {
   const note = editingNote();
   if (!note) return;
   const readOnly = note.deleted !== null;
+  const editing = noteMode === "edit" && !readOnly;
   ui.titleInput.readOnly = readOnly;
-  ui.tagPicker.hidden = readOnly;
-  if (!readOnly) {
+  ui.tagPicker.hidden = readOnly || editing;
+  if (!readOnly && !editing) {
     const chips: HTMLElement[] = [];
     chips.push(makeChip(S.untagged, null, note.tag === null, () => setNoteTag(null)));
     for (const tag of sortedTags()) {
@@ -428,14 +432,18 @@ function renderNote(): void {
   } else {
     ui.tagPicker.replaceChildren();
   }
-  ui.metaLeft.textContent = noteMode === "edit" && !readOnly ? S.editingNow : "";
-  ui.metaTime.textContent = formatWhen(note.updated, lang);
-  if (noteMode === "view" || readOnly) {
+  ui.noteMeta.hidden = editing;
+  ui.editorFoot.hidden = editing;
+  if (!editing) {
+    ui.metaLeft.textContent = "";
+    ui.metaTime.textContent = formatWhen(note.updated, lang);
     ui.entriesView.hidden = false;
     ui.entriesEdit.hidden = true;
     ui.formatBar.hidden = true;
     renderEntriesView(readOnly);
   } else {
+    ui.metaLeft.textContent = S.editingNow;
+    ui.metaTime.textContent = formatWhen(note.updated, lang);
     ui.entriesView.hidden = true;
     ui.entriesEdit.hidden = false;
     ui.formatBar.hidden = false;
@@ -559,7 +567,7 @@ function openEditor(id: string, fresh = false): void {
   ui.fab.hidden = true;
   ui.overlay.hidden = true;
   setStatus(note.deleted === null && (savedOnce.has(note.id) || hasContent(note)) ? S.saved : "");
-  editorDrop = registerBack(S.viewNote, () => {
+  editorDrop = registerBack(undefined, () => {
     editorDrop = null;
     closeEditorInternal(true);
   });
@@ -669,14 +677,15 @@ function autoGrow(input: HTMLTextAreaElement): void {
 function createEntryEditRow(entry: string, index: number): HTMLElement {
   const row = document.createElement("div");
   row.className = "entry-edit";
+  row.dataset.originalIndex = String(index);
   const handle = document.createElement("button");
   handle.type = "button";
   handle.className = "icon-btn entry-handle";
-  handle.setAttribute("aria-label", S.entryActions);
-  handle.title = S.entryActions;
+  handle.setAttribute("aria-label", S.dragHandle);
+  handle.title = S.dragHandle;
   handle.innerHTML =
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 9 4-4 4 4"/><path d="m16 15-4 4-4-4"/></svg>';
-  handle.addEventListener("click", () => void openMoveMenu(index, handle));
+  attachDragHandle(handle, row, index);
   const input = document.createElement("textarea");
   input.className = "entry-input";
   input.dataset.index = String(index);
@@ -696,6 +705,9 @@ function createEntryEditRow(entry: string, index: number): HTMLElement {
   });
   input.addEventListener("focus", () => {
     activeEntry = index;
+    window.setTimeout(() => {
+      if (document.activeElement === input) input.scrollIntoView({ block: "nearest" });
+    }, 250);
   });
   input.addEventListener("keydown", (event) => {
     if (event.key !== "Enter" || event.isComposing) return;
@@ -725,6 +737,153 @@ function createEntryEditRow(entry: string, index: number): HTMLElement {
   remove.addEventListener("click", () => deleteEntry(index));
   row.append(handle, input, remove);
   return row;
+}
+
+/** Long press (or mouse down) on the handle starts dragging the row; the row reorders as it passes other rows. */
+function attachDragHandle(handle: HTMLButtonElement, row: HTMLElement, index: number): void {
+  let pressTimer: number | undefined;
+  let scrollTimer: number | undefined;
+  let pointerId: number | null = null;
+  let dragging = false;
+  let startY = 0;
+  let lastY = 0;
+
+  const clearPress = () => {
+    if (pressTimer !== undefined) {
+      clearTimeout(pressTimer);
+      pressTimer = undefined;
+    }
+  };
+  const stopAutoScroll = () => {
+    if (scrollTimer !== undefined) {
+      clearInterval(scrollTimer);
+      scrollTimer = undefined;
+    }
+  };
+  const autoScroll = () => {
+    if (!dragging) return;
+    const scroller = ui.entriesEdit;
+    const rect = scroller.getBoundingClientRect();
+    const edge = 56;
+    if (lastY < rect.top + edge) scroller.scrollTop -= 12;
+    else if (lastY > rect.bottom - edge) scroller.scrollTop += 12;
+  };
+  const startDrag = () => {
+    if (dragging || pointerId === null) return;
+    dragging = true;
+    row.classList.add("dragging");
+    handle.classList.add("on");
+    if (nt.context.can.vibrate) void nt.device.vibrate(20).catch(() => {});
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && active !== handle) active.blur();
+    stopAutoScroll();
+    scrollTimer = window.setInterval(autoScroll, 60);
+  };
+  const cleanup = (event?: PointerEvent) => {
+    clearPress();
+    stopAutoScroll();
+    if (event && pointerId !== null) {
+      try {
+        handle.releasePointerCapture(pointerId);
+      } catch {
+        // The browser may have released it already.
+      }
+    }
+    handle.removeEventListener("pointermove", onMove);
+    handle.removeEventListener("pointerup", onEnd);
+    handle.removeEventListener("pointercancel", onCancel);
+    pointerId = null;
+    handle.classList.remove("on");
+    row.classList.remove("dragging");
+  };
+  const onMove = (event: PointerEvent) => {
+    if (event.pointerId !== pointerId) return;
+    lastY = event.clientY;
+    if (!dragging) {
+      if (Math.abs(event.clientY - startY) > 10) clearPress();
+      return;
+    }
+    event.preventDefault();
+    const list = ui.entriesEditList;
+    const rows = [...list.querySelectorAll<HTMLElement>(".entry-edit")].filter((item) => item !== row);
+    let before: HTMLElement | null = null;
+    for (const item of rows) {
+      const rect = item.getBoundingClientRect();
+      if (event.clientY < rect.top + rect.height / 2) {
+        before = item;
+        break;
+      }
+    }
+    if (before) {
+      if (row.nextElementSibling !== before) list.insertBefore(row, before);
+    } else if (list.lastElementChild !== row) {
+      list.append(row);
+    }
+  };
+  const onEnd = (event: PointerEvent) => {
+    if (event.pointerId !== pointerId) return;
+    const wasDragging = dragging;
+    dragging = false;
+    cleanup(event);
+    if (!wasDragging) return;
+    const note = editingNote();
+    const list = ui.entriesEditList;
+    const order = [...list.querySelectorAll<HTMLElement>(".entry-edit")].map((item) => Number(item.dataset.originalIndex));
+    const valid =
+      note !== undefined &&
+      note.deleted === null &&
+      order.length === entries.length &&
+      order.every((value) => Number.isInteger(value) && value >= 0 && value < entries.length) &&
+      new Set(order).size === entries.length;
+    if (!valid) {
+      editDomDirty = true;
+      render();
+      return;
+    }
+    const moved = order.some((value, position) => value !== position);
+    if (moved) {
+      entries = order.map((value) => entries[value]);
+      syncEntriesToNote();
+      note.updated = Date.now();
+      activeEntry = Math.max(0, order.indexOf(index));
+    }
+    editDomDirty = true;
+    pendingFocus = null;
+    render();
+    if (moved) void saveNoteNow(note);
+  };
+  const onCancel = (event: PointerEvent) => {
+    if (event.pointerId !== pointerId) return;
+    dragging = false;
+    cleanup(event);
+    editDomDirty = true;
+    render();
+  };
+  handle.addEventListener("pointerdown", (event) => {
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    event.preventDefault();
+    clearPress();
+    stopAutoScroll();
+    pointerId = event.pointerId;
+    startY = event.clientY;
+    lastY = event.clientY;
+    dragging = false;
+    handle.setPointerCapture(event.pointerId);
+    handle.addEventListener("pointermove", onMove);
+    handle.addEventListener("pointerup", onEnd);
+    handle.addEventListener("pointercancel", onCancel);
+    if (event.pointerType === "mouse") startDrag();
+    else pressTimer = window.setTimeout(startDrag, 320);
+  });
+  handle.addEventListener("keydown", (event) => {
+    if (event.key === "ArrowUp") {
+      event.preventDefault();
+      moveEntry(index, -1);
+    } else if (event.key === "ArrowDown") {
+      event.preventDefault();
+      moveEntry(index, 1);
+    }
+  });
 }
 
 function enterFromEntry(index: number, continuePrefix: boolean): void {
@@ -827,41 +986,27 @@ async function openEntryMenu(index: number, anchor: Element, readOnly: boolean):
   if (index < 0 || index >= entries.length) return;
   const options: { value: string; label: string }[] = [];
   if (!readOnly) options.push({ value: "edit", label: S.edit });
-  if (!readOnly && index > 0) options.push({ value: "up", label: S.moveUp });
-  if (!readOnly && index < entries.length - 1) options.push({ value: "down", label: S.moveDown });
   options.push({ value: "copy", label: S.copyText });
   if (!readOnly) options.push({ value: "delete", label: S.delete });
   const choice = await nt.ui.choose(options, { at: anchor });
   if (!choice) return;
   if (choice === "edit") enterEditMode(index);
-  else if (choice === "up") moveEntry(index, -1);
-  else if (choice === "down") moveEntry(index, 1);
   else if (choice === "copy") {
     nt.device.copy(entries[index]).then(() => showToast(S.copied)).catch(() => showToast(S.copyFailed));
   } else if (choice === "delete") deleteEntry(index);
 }
 
-async function openMoveMenu(index: number, anchor: Element): Promise<void> {
-  const options: { value: string; label: string }[] = [];
-  if (index > 0) options.push({ value: "up", label: S.moveUp });
-  if (index < entries.length - 1) options.push({ value: "down", label: S.moveDown });
-  if (options.length === 0) return;
-  const choice = await nt.ui.choose(options, { at: anchor });
-  if (choice === "up") moveEntry(index, -1);
-  else if (choice === "down") moveEntry(index, 1);
-}
-
-function enterEditMode(focusIndex = 0): void {
+function enterEditMode(focusIndex: number | null = null): void {
   const note = editingNote();
   if (!note || note.deleted !== null || noteMode === "edit") return;
   closeSheet();
   noteMode = "edit";
   entries = splitEntries(note.text);
   if (entries.length === 0) entries = [""];
-  activeEntry = Math.max(0, Math.min(focusIndex, entries.length - 1));
+  activeEntry = focusIndex === null ? 0 : Math.max(0, Math.min(focusIndex, entries.length - 1));
   editDomDirty = true;
   undoStack = [];
-  pendingFocus = { index: activeEntry, start: entries[activeEntry].length, end: entries[activeEntry].length };
+  pendingFocus = focusIndex === null ? null : { index: activeEntry, start: entries[activeEntry].length, end: entries[activeEntry].length };
   if (!editLayerDrop) {
     editLayerDrop = registerBack(S.editNote, () => {
       editLayerDrop = null;
@@ -906,7 +1051,7 @@ function refreshNoteBackLayers(): void {
     editorDrop = null;
     drop();
   }
-  editorDrop = registerBack(S.viewNote, () => {
+  editorDrop = registerBack(undefined, () => {
     editorDrop = null;
     closeEditorInternal(true);
   });
@@ -1724,7 +1869,7 @@ ui.pin.addEventListener("click", togglePin);
 ui.modeBtn.addEventListener("click", () => {
   if (editingId === null) return;
   if (noteMode === "edit") exitEditMode(false);
-  else enterEditMode(0);
+  else enterEditMode(null);
 });
 ui.addEntry.addEventListener("click", addEntry);
 ui.tagsBtn.addEventListener("click", () => openTagSheet());
@@ -1771,6 +1916,15 @@ window.addEventListener("pagehide", flushEditing);
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden") flushEditing();
 });
+const refitActiveEntry = () => {
+  if (editingId === null || noteMode !== "edit") return;
+  window.setTimeout(() => {
+    const input = activeInput();
+    if (input && document.activeElement === input) input.scrollIntoView({ block: "nearest" });
+  }, 60);
+};
+window.addEventListener("resize", refitActiveEntry);
+window.visualViewport?.addEventListener("resize", refitActiveEntry);
 
 nt.on("data", () => void reload());
 nt.on("context", () => {

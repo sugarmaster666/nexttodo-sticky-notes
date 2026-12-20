@@ -315,7 +315,7 @@
         return window.confirm(text);
       },
       onBack(back, options) {
-        const layer = { back, title: options?.title ?? "" };
+        const layer = { back, title: options?.title ?? null };
         backStack.push(layer);
         return () => {
           const index = backStack.indexOf(layer);
@@ -345,6 +345,7 @@
       async copy(text) {
         mock.copied = text;
       },
+      async vibrate() {},
       storage: {
         async get() {
           return undefined;

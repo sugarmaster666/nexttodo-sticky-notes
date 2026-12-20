@@ -193,6 +193,16 @@ export function plainPreview(markdown: string): string {
     .trim();
 }
 
+/** The start of a note, for a card that renders Markdown: a few entries, each kept short. */
+export function previewMarkdown(text: string): string {
+  return text
+    .split(/\r?\n/)
+    .filter((line) => line.trim() !== "")
+    .slice(0, 6)
+    .map((line) => (line.length > 200 ? `${line.slice(0, 200)}…` : line))
+    .join("\n");
+}
+
 /** The note's title, else the first line of what it says, for back layers and pinned previews. */
 export function noteTitle(note: Note, fallback: string): string {
   const title = note.title.trim();

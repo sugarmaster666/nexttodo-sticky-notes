@@ -67,9 +67,32 @@ const trimEntriesTo = async (wanted) => {
     await browser.wait(120);
   }
 };
+const centerOf = (selector) =>
+  browser.evaluate(`(() => {
+    const el = document.querySelector(${JSON.stringify(selector)});
+    if (!el) return null;
+    const rect = el.getBoundingClientRect();
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, top: rect.top, bottom: rect.bottom };
+  })()`);
+const dragEntry = async (fromIndex, toIndex) => {
+  const handle = await centerOf(`#entries-edit-list .entry-edit:nth-child(${fromIndex + 1}) .entry-handle`);
+  const target = await centerOf(`#entries-edit-list .entry-edit:nth-child(${toIndex + 1})`);
+  if (!handle || !target) throw new Error("drag target missing");
+  const targetY = toIndex < fromIndex ? target.top + 4 : target.bottom - 4;
+  await browser.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: handle.x, y: handle.y, id: 1 }] });
+  await browser.wait(420);
+  for (let step = 1; step <= 6; step += 1) {
+    const y = handle.y + ((targetY - handle.y) * step) / 6;
+    await browser.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: handle.x, y, id: 1 }] });
+    await browser.wait(30);
+  }
+  await browser.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await browser.wait(200);
+};
 
 try {
   await browser.setViewport(390, 844, 2, true);
+  await browser.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
 
   /* ---------------------------------------------------------- page: notes */
   await browser.navigate(`${server.url}/preview/page.html?fresh=1&lang=zh`);
@@ -130,16 +153,22 @@ try {
   await click("#add-entry");
   assert((await count(".entry-input")) === 2, "Add item adds an entry");
   await setEntry(0, "第二条便签");
-  // Move the second entry up with the handle menu.
-  await browser.evaluate("window.__mock.nextChoose = 'up'");
-  await browser.evaluate(`document.querySelector('#entries-edit-list .entry-edit:nth-child(2) .entry-handle').click()`);
+  // Long-press drag the second entry above the first.
+  await dragEntry(1, 0);
   await browser.waitFor(`document.querySelectorAll('.entry-input')[0].value === "- [ ] 任务一"`);
-  assert((await entryValues())[1] === "第二条便签", "the entry handle moves an entry");
+  assert((await entryValues())[1] === "第二条便签", "long-press dragging the handle reorders entries");
+  // Arrow keys on the handle move an entry too.
+  await browser.evaluate(`document.querySelector('#entries-edit-list .entry-edit:nth-child(1) .entry-handle').dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }))`);
+  await browser.waitFor(`document.querySelectorAll('.entry-input')[0].value === "第二条便签"`);
+  await browser.evaluate(`document.querySelector('#entries-edit-list .entry-edit:nth-child(2) .entry-handle').dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true }))`);
+  await browser.waitFor(`document.querySelectorAll('.entry-input')[0].value === "- [ ] 任务一"`);
+  assert((await entryValues())[1] === "第二条便签", "arrow keys on the handle move an entry");
 
   // View mode shows the entries separately; checkboxes can be ticked there.
   await click("#mode-btn");
   await browser.waitFor(`document.querySelector('#app').dataset.view === "note-view"`);
   assert((await count("#entries-view .entry")) === 2, "the note view lists entries separately");
+  assert(await browser.evaluate("window.__mock.layers.at(-1).title === null"), "the note view does not add a redundant title");
   await browser.waitFor("document.querySelectorAll('#entries-view nt-markdown')[0].shadowRoot.querySelector('.box') !== null");
   await browser.evaluate("document.querySelectorAll('#entries-view nt-markdown')[0].shadowRoot.querySelector('.box').click()");
   await browser.waitFor("window.__mock.storage.keys().filter((key) => key.startsWith('note:')).some((key) => window.__mock.storage.get(key).text.includes('- [x] 任务一'))", 6000);
@@ -168,6 +197,8 @@ try {
   assert(await browser.evaluate("document.querySelector('.note-card').textContent.includes('测试标题')"), "card shows the title");
   assert(Number(await browser.evaluate("getComputedStyle(document.querySelector('.note-title')).fontWeight")) >= 600, "card title is bold");
   assert(await browser.evaluate("document.querySelector('.note-card .pin-badge').textContent === '已置顶'"), "card shows a pinned badge");
+  assert(await browser.evaluate("document.querySelector('.note-card .note-text').tagName === 'NT-MARKDOWN'"), "card preview renders Markdown");
+  assert(await browser.evaluate("document.querySelector('.note-card .note-text').getAttribute('text').includes('- [x] 任务一')"), "card preview keeps the Markdown source of the note");
 
   // A title-only note is saved, shown and can be opened again.
   await click("#fab");
@@ -186,6 +217,10 @@ try {
   assert((await browser.evaluate("document.querySelector('#title-input').value")) === "只有标题", "the title-only note opens with its title");
   await click("#mode-btn");
   await browser.waitFor(`document.querySelector('#app').dataset.view === "note-edit"`);
+  assert(await browser.evaluate("document.querySelector('#tag-picker').hidden === true && document.querySelector('#note-meta').hidden === true && document.querySelector('#editor-foot').hidden === true"), "edit mode hides the tag row, meta line and footer to leave room for the keyboard");
+  assert(await browser.evaluate("!document.activeElement || !document.activeElement.classList.contains('entry-input')"), "entering edit mode with the pencil does not pop the keyboard by itself");
+  await selectEntry(0, 0, 0);
+  assert(await browser.evaluate("document.activeElement.classList.contains('entry-input') === true"), "tapping an entry focuses it");
   await setValue("#title-input", "");
   await click("#mode-btn");
   await browser.waitFor(`document.querySelector('#app').dataset.view === "list"`);
@@ -313,14 +348,14 @@ try {
   await browser.waitFor("window.__mock.storage.keys().filter((key) => key.startsWith('tag:')).length === 0");
   await click("#sheet-close");
   await browser.waitFor("document.querySelector('#overlay').hidden");
-  await browser.evaluate(`[...document.querySelectorAll('.note-card')].find((el) => el.textContent.includes('第一条便签')).click()`);
+  await browser.evaluate(`[...document.querySelectorAll('.note-card')].find((el) => el.textContent.includes('测试标题')).click()`);
   await browser.waitFor(`document.querySelector('#app').dataset.view === "note-view"`);
   assert(await browser.evaluate("document.querySelector('#tag-picker .chip.on').textContent.includes('未分类')"), "deleted tag shows the note as untagged");
   await browser.evaluate("window.__mock.back()");
   await browser.waitFor(`document.querySelector('#app').dataset.view === "list"`);
 
   // Permanent delete from Trash.
-  await browser.evaluate(`[...document.querySelectorAll('.note-card')].find((el) => el.textContent.includes('第一条便签')).click()`);
+  await browser.evaluate(`[...document.querySelectorAll('.note-card')].find((el) => el.textContent.includes('测试标题')).click()`);
   await click("#more-btn");
   await clickText(".menu-row", "移到回收站");
   await browser.waitFor(`document.querySelector('#app').dataset.view === "list"`);
