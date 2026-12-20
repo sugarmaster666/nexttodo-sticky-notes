@@ -238,7 +238,9 @@ try {
   assert(await browser.evaluate("getComputedStyle(document.querySelector('.note-card')).height === '156px'"), "cards have a fixed height");
   assert(await browser.evaluate("document.querySelector('.note-card .note-text').tagName === 'NT-MARKDOWN'"), "card preview renders Markdown");
   assert(await browser.evaluate("document.querySelector('.note-card .note-text').getAttribute('text').includes('- [x] 任务一')"), "card preview keeps the Markdown source of the note");
-  assert(await browser.evaluate("document.querySelector('.note-card .note-text').getAttribute('text') === '- [x] 任务一\\n\\n- 第二条便签'"), "card preview bullets plain entries and keeps existing list markers");
+  assert(await browser.evaluate("document.querySelector('.note-card .note-text').getAttribute('text') === '- [x] 任务一\\n* 第二条便签'"), "card preview bullets plain entries and keeps existing list markers");
+  await browser.waitFor("document.querySelector('.note-card .note-text').shadowRoot !== null");
+  assert(await browser.evaluate("[...document.querySelector('.note-card .note-text').shadowRoot.querySelectorAll('ul:not(.tasks) li')].some((el) => el.textContent.includes('第二条便签'))"), "plain entries render in their own bullet list beside checkboxes");
 
   // A title-only note is saved, shown and can be opened again.
   await startNote("条目便签");
@@ -651,6 +653,33 @@ try {
   assert(await browser.evaluate("document.querySelector('#created').textContent.startsWith('创建 ') && document.querySelector('#foot-sep').hidden === false"), "the footer shows the created time next to the character count");
   await browser.evaluate("window.__mock.back()");
   await browser.waitFor(`document.querySelector('#app').dataset.view === "list"`);
+
+  // Card previews keep bullets on plain entries beside ordered items and beside existing bullets.
+  await browser.evaluate(`(async () => {
+    const set = (key, value) => window.__mock.storage.set(key, value);
+    const note = (id, title, text) => ({ v: 1, id, kind: "entries", title, text, tag: null, created: 4000, updated: 4000, pinned: false, archived: null, deleted: null });
+    await set("note:mixed-order", note("mixed-order", "有序混合", "1. 有序项\\n普通项"));
+    await set("note:mixed-task", note("mixed-task", "勾选混合", "- [ ] 勾选项\\n- 原有圆点\\n普通项"));
+    return true;
+  })()`);
+  await browser.navigate(`${server.url}/preview/page.html?lang=zh`);
+  await browser.waitFor("document.querySelectorAll('.note-card').length === 6");
+  const previewOf = (title) =>
+    browser.evaluate(`(() => {
+      const card = [...document.querySelectorAll('.note-card')].find((el) => el.textContent.includes(${JSON.stringify(title)}));
+      return card ? card.querySelector('.note-text').getAttribute('text') : null;
+    })()`);
+  assert((await previewOf("有序混合")) === "1. 有序项\n- 普通项", "ordered list beside plain entries keeps the plain bullet");
+  assert((await previewOf("勾选混合")) === "- [ ] 勾选项\n* 原有圆点\n* 普通项", "plain and existing bullet entries move to a separate list beside checkboxes");
+  await browser.waitFor("[...document.querySelectorAll('.note-card')].every((card) => card.querySelector('.note-text')?.shadowRoot)");
+  assert(
+    await browser.evaluate(`(() => {
+      const card = [...document.querySelectorAll('.note-card')].find((el) => el.textContent.includes('勾选混合'));
+      const root = card.querySelector('.note-text').shadowRoot;
+      return root.querySelector('ul.tasks li') !== null && [...root.querySelectorAll('ul:not(.tasks) li')].map((el) => el.textContent).join('|') === '原有圆点|普通项';
+    })()`),
+    "checkbox items and bullet items render as two lists in the card",
+  );
 
   /* ---------------------------------------------------------------- panel */
   await browser.navigate(`${server.url}/preview/panel.html?seed=1&place=panel&lang=zh`);

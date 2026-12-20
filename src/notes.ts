@@ -227,8 +227,9 @@ export function plainPreview(markdown: string): string {
     .trim();
 }
 
-const ENTRY_LIST = /^\s*(?:[-*+]\s+|\d+\.\s+)/;
-const ENTRY_TASK = /^\s*[-*+]\s+\[[ xX]\]\s*/;
+const ENTRY_TASK = /^(\s*)([-*+]|\d+[.)])\s+\[([ xX])\]\s*/;
+const ENTRY_ORDERED = /^\s*\d+[.)]\s+/;
+const ENTRY_UNORDERED = /^\s*[-*+]\s+/;
 
 /** The start of a note for a card that renders Markdown: a few lines, each kept short, with a bullet on plain entries. */
 export function previewMarkdown(text: string, kind: NoteKind = "text"): string {
@@ -238,14 +239,27 @@ export function previewMarkdown(text: string, kind: NoteKind = "text"): string {
     .slice(0, 6);
   const shorten = (line: string) => (line.length > 200 ? `${line.slice(0, 200)}…` : line);
   if (kind !== "entries") return lines.map(shorten).join("\n");
+  const hasTask = lines.some((line) => ENTRY_TASK.test(line));
   const out: string[] = [];
-  let previousTask: boolean | null = null;
   for (const line of lines) {
-    const task = ENTRY_TASK.test(line);
-    // A task item makes the whole Markdown list lose its bullets, so keep plain entries in a separate list.
-    if (previousTask !== null && task !== previousTask) out.push("");
-    out.push(ENTRY_LIST.test(line) ? shorten(line) : `- ${shorten(line)}`);
-    previousTask = task;
+    const task = line.match(ENTRY_TASK);
+    if (task) {
+      // NextTodo draws a list holding checklist items with no markers at all (`list-style: none`).
+      // Keep checklist items on `-` and give every other entry a different marker, so the Markdown
+      // parser makes them separate lists and the plain entries keep their bullets.
+      const marker = /^[-*+]$/.test(task[2]) ? "-" : task[2];
+      out.push(shorten(`${task[1]}${marker} [${task[3]}] ${line.slice(task[0].length)}`));
+      continue;
+    }
+    if (ENTRY_ORDERED.test(line)) {
+      out.push(shorten(line));
+      continue;
+    }
+    if (ENTRY_UNORDERED.test(line)) {
+      out.push(shorten(hasTask ? line.replace(/^(\s*)[-*+]\s+/, "$1* ") : line));
+      continue;
+    }
+    out.push(`${hasTask ? "*" : "-"} ${shorten(line)}`);
   }
   return out.join("\n");
 }
