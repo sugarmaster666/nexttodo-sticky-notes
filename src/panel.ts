@@ -117,7 +117,7 @@ function renderPinned(): void {
       }
       const text = document.createElement("span");
       text.className = "pinned-text";
-      text.textContent = noteTitle(note.text, S.untitled);
+      text.textContent = noteTitle(note, S.untitled);
       row.append(text);
       return row;
     }),

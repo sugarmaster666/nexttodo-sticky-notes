@@ -19,6 +19,9 @@
     download: '<path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/>',
     upload: '<path d="M12 3v12"/><path d="m17 8-5-5-5 5"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>',
     "file-text": '<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>',
+    calendar: '<path d="M8 2v3"/><path d="M16 2v3"/><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/>',
+    folder: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
+    settings: '<path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/>',
   };
 
   const svg = (name, size, stroke = 1.8) =>
@@ -80,4 +83,58 @@
      .title { font-size: 17px; color: var(--nt-text); }
      .sub { margin-top: 4px; font-size: 14px; }`,
   );
+
+  class NtMarkdown extends HTMLElement {
+    static observedAttributes = ["text"];
+    root;
+    shown = "";
+
+    connectedCallback() {
+      if (this.root) return;
+      this.root = this.attachShadow({ mode: "open" });
+      this.root.addEventListener("click", (event) => {
+        const box = event.target instanceof Element ? event.target.closest(".box") : null;
+        const item = box?.closest("li.ck");
+        if (!box || !item || !this.hasAttribute("checkable")) return;
+        const lines = this.shown.split("\n");
+        const n = Number(item.dataset.line) - 1;
+        lines[n] = lines[n].replace(/^(\s*[-*+]\s\[)([ xX])(\]\s+)/, (_, open, mark, close) => `${open}${mark === " " ? "x" : " "}${close}`);
+        this.shown = lines.join("\n");
+        this.setAttribute("text", this.shown);
+        box.dataset.checked = String(item.classList.toggle("on"));
+        this.dispatchEvent(new CustomEvent("change", { detail: { text: this.shown } }));
+      });
+      this.draw();
+    }
+
+    attributeChangedCallback() {
+      this.draw();
+    }
+
+    async draw() {
+      if (!this.root) return;
+      const text = this.getAttribute("text") ?? "";
+      const html = await nt.format.markdown(text);
+      this.shown = text;
+      this.root.innerHTML = `<style>
+        :host { display: block; line-height: 1.65; overflow-wrap: anywhere; }
+        * { box-sizing: border-box; }
+        .md > :first-child { margin-top: 0; } .md > :last-child { margin-bottom: 0; }
+        :is(h1, h2, h3, h4, h5, h6) { margin: 12px 0 4px; font-size: inherit; font-weight: 600; }
+        p { margin: 6px 0; }
+        :is(ul, ol) { margin: 6px 0; padding-left: 20px; }
+        a { color: var(--nt-primary); text-decoration: underline; cursor: pointer; }
+        pre { overflow-x: auto; margin: 8px 0; padding: 10px 12px; border-radius: 10px; background: var(--nt-surface-container); }
+        code { font: 13px ui-monospace, Menlo, monospace; background: var(--nt-surface-container); padding: 1px 5px; border-radius: 5px; }
+        pre code { padding: 0; background: none; }
+        ul.tasks { list-style: none; padding-left: 0; }
+        li.ck { position: relative; padding-left: 28px; list-style: none; }
+        li.ck.on { color: var(--nt-outline); text-decoration: line-through; }
+        .box { position: absolute; left: 0; top: 4px; width: 18px; height: 18px; border-radius: 5px; border: 1.8px solid var(--nt-outline); display: grid; place-items: center; cursor: pointer; }
+        .box[data-checked="true"] { background: var(--nt-primary); border-color: var(--nt-primary); color: var(--nt-on-primary); }
+        .box[data-checked="true"]::after { content: "✓"; font-size: 12px; color: var(--nt-on-primary); }
+      </style><div class="md">${html}</div>`;
+    }
+  }
+  customElements.define("nt-markdown", NtMarkdown);
 })();

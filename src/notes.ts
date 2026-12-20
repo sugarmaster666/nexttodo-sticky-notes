@@ -20,6 +20,7 @@ export type NoteColor = (typeof COLORS)[number];
 
 export interface Note {
   id: string;
+  title: string;
   text: string;
   tag: string | null;
   created: number;
@@ -37,6 +38,7 @@ export interface Tag {
 }
 
 export const MAX_TEXT = 100000;
+export const MAX_TITLE = 200;
 export const MAX_NAME = 20;
 
 const NOTE_PREFIX = "note:";
@@ -62,6 +64,7 @@ function parseNote(raw: unknown, id: string): Note | null {
   const created = finite(value.created, 0);
   return {
     id,
+    title: typeof value.title === "string" ? value.title.trim().slice(0, MAX_TITLE) : "",
     text: value.text,
     tag: typeof value.tag === "string" && value.tag ? value.tag : null,
     created,
@@ -89,6 +92,7 @@ function storedNote(note: Note) {
   return {
     v: 1,
     id: note.id,
+    title: note.title,
     text: note.text,
     tag: note.tag,
     created: note.created,
@@ -150,7 +154,7 @@ export async function removeTag(id: string): Promise<void> {
 
 export function newNote(tag: string | null = null): Note {
   const now = Date.now();
-  return { id: nt.id(), text: "", tag, created: now, updated: now, pinned: false, archived: null, deleted: null };
+  return { id: nt.id(), title: "", text: "", tag, created: now, updated: now, pinned: false, archived: null, deleted: null };
 }
 
 export function newTag(name: string, color: NoteColor): Tag {
@@ -163,9 +167,32 @@ export function pickColor(tags: Tag[]): NoteColor {
   return COLORS.find((color) => !used.has(color)) ?? COLORS[tags.length % COLORS.length];
 }
 
-/** First non-empty line, for the back layer's title. */
-export function noteTitle(text: string, fallback: string): string {
-  const line = text
+/** Markdown reduced to the words it shows, for cards and titles. */
+export function plainPreview(markdown: string): string {
+  return markdown
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/`([^`]*)`/g, "$1")
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/^\s{0,3}#{1,6}\s+/gm, "")
+    .replace(/^\s*[-*+]\s\[[ xX]\]\s+/gm, "")
+    .replace(/^\s*[-*+]\s+/gm, "")
+    .replace(/^\s*\d+\.\s+/gm, "")
+    .replace(/^\s*>\s?/gm, "")
+    .replace(/(\*\*|__)(.*?)\1/g, "$2")
+    .replace(/\*([^*\n]+)\*/g, "$1")
+    .replace(/_([^_\n]+)_/g, "$1")
+    .replace(/~~(.*?)~~/g, "$1")
+    .replace(/^\s*[-*_]{3,}\s*$/gm, "")
+    .replace(/\n{2,}/g, "\n")
+    .trim();
+}
+
+/** The note's title, else the first line of what it says, for back layers and pinned previews. */
+export function noteTitle(note: Note, fallback: string): string {
+  const title = note.title.trim();
+  if (title) return title.slice(0, 100);
+  const line = plainPreview(note.text)
     .split(/\r?\n/)
     .map((part) => part.trim())
     .find((part) => part.length > 0);

@@ -8,18 +8,20 @@
   <body>
     <main id="app">
       <header id="bar">
-        <button id="back" class="icon-btn" type="button" hidden><nt-icon name="chevron-left" size="22"></nt-icon></button>
-        <h1 id="title"></h1>
-        <button id="pin-btn" class="icon-btn" type="button" hidden><nt-icon name="flag" size="22"></nt-icon></button>
+        <div id="search-row" class="search-row">
+          <nt-icon name="search" size="20"></nt-icon>
+          <input id="search" type="search" autocomplete="off" spellcheck="false" />
+        </div>
+        <input id="title-input" class="title-input" type="text" maxlength="200" autocomplete="off" hidden />
+        <button id="pin-btn" class="pin-btn" type="button" hidden>
+          <nt-icon name="flag" size="18"></nt-icon>
+          <span id="pin-label"></span>
+        </button>
         <button id="tags-btn" class="icon-btn" type="button"><nt-icon name="tag" size="22"></nt-icon></button>
         <button id="more-btn" class="icon-btn" type="button"><nt-icon name="ellipsis" size="22"></nt-icon></button>
       </header>
 
       <section id="list-view">
-        <div class="search-row">
-          <nt-icon name="search" size="20"></nt-icon>
-          <input id="search" type="search" autocomplete="off" spellcheck="false" />
-        </div>
         <div id="chips" class="chips"></div>
         <div id="scroller">
           <div id="grid" class="grid"></div>
@@ -29,7 +31,60 @@
 
       <section id="editor-view" hidden>
         <div id="tag-picker" class="chips"></div>
-        <textarea id="editor" spellcheck="false" maxlength="100000"></textarea>
+        <div id="editor-body">
+          <textarea id="editor" spellcheck="false" maxlength="100000"></textarea>
+          <nt-markdown id="preview" checkable hidden></nt-markdown>
+        </div>
+        <div id="format-bar" class="format-bar">
+          <div id="format-actions" class="format-actions">
+            <button id="fmt-checkbox" class="fmt-btn" type="button">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="3" width="18" height="18" rx="2" />
+                <path d="m8 12 3 3 5-6" />
+              </svg>
+            </button>
+            <button id="fmt-bullet" class="fmt-btn" type="button">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M8 6h13" />
+                <path d="M8 12h13" />
+                <path d="M8 18h13" />
+                <circle cx="3.5" cy="6" r="1" />
+                <circle cx="3.5" cy="12" r="1" />
+                <circle cx="3.5" cy="18" r="1" />
+              </svg>
+            </button>
+            <button id="fmt-numbered" class="fmt-btn" type="button">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M10 6h11" />
+                <path d="M10 12h11" />
+                <path d="M10 18h11" />
+                <path d="M4 6h1v4" />
+                <path d="M4 10h2" />
+                <path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1" />
+              </svg>
+            </button>
+            <button id="fmt-outdent" class="fmt-btn" type="button">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 6H11" />
+                <path d="M21 12H11" />
+                <path d="M21 18H11" />
+                <path d="m7 8-4 4 4 4" />
+              </svg>
+            </button>
+            <button id="fmt-indent" class="fmt-btn" type="button">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 6H11" />
+                <path d="M21 12H11" />
+                <path d="M21 18H11" />
+                <path d="m3 8 4 4-4 4" />
+              </svg>
+            </button>
+            <button id="fmt-undo" class="fmt-btn" type="button">
+              <nt-icon name="rotate-ccw" size="20"></nt-icon>
+            </button>
+          </div>
+          <button id="toggle-preview" class="preview-btn" type="button"><span id="preview-label"></span></button>
+        </div>
         <footer id="editor-foot">
           <span id="count"></span>
           <span id="status" role="status"></span>

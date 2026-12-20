@@ -108,6 +108,68 @@ html[data-place="panel"] body {
   padding: 12px 16px;
 }
 
+/* Preview-only NextTodo chrome for representative screenshots. */
+html[data-chrome="1"] body {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+}
+
+html[data-chrome="1"] #app {
+  flex: 1;
+  min-height: 0;
+  height: auto;
+  position: relative;
+}
+
+html[data-chrome="1"] #fab,
+html[data-chrome="1"] .overlay {
+  position: absolute;
+}
+
+.mock-page-head {
+  flex: none;
+  padding: 28px 16px 10px;
+}
+
+.mock-page-head h1 {
+  margin: 0;
+  font-family: var(--nt-title-font);
+  font-weight: var(--nt-title-weight);
+  letter-spacing: var(--nt-title-tracking);
+  font-size: 34px;
+  line-height: 1.2;
+}
+
+.mock-tabbar {
+  flex: none;
+  display: flex;
+  align-items: stretch;
+  justify-content: space-around;
+  padding: 6px 4px calc(6px + env(safe-area-inset-bottom, 0px));
+  border-top: 0.5px solid var(--nt-outline-variant);
+  background: var(--nt-surface);
+  color: var(--nt-text-variant);
+  font-size: 12px;
+}
+
+.mock-tab {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 56px;
+  padding: 4px 10px;
+  border-radius: var(--nt-radius-button);
+}
+
+.mock-tab.on {
+  color: var(--nt-primary);
+  background: var(--nt-primary-container);
+}
+
 :is(input, textarea, [contenteditable]) {
   -webkit-user-select: text;
   user-select: text;

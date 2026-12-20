@@ -3,6 +3,7 @@ import {
   COLORS,
   MAX_NAME,
   MAX_TEXT,
+  MAX_TITLE,
   buildExport,
   formatWhen,
   loadAll,
@@ -11,6 +12,7 @@ import {
   noteTitle,
   parseImport,
   pickColor,
+  plainPreview,
   removeNote,
   removeTag,
   saveNote,
@@ -30,9 +32,11 @@ const $ = <T extends Element = HTMLElement>(selector: string): T => {
 };
 
 const ui = {
-  back: $("#back"),
-  title: $("#title"),
+  app: $("#app"),
+  searchRow: $("#search-row"),
+  titleInput: $<HTMLInputElement>("#title-input"),
   pin: $("#pin-btn"),
+  pinLabel: $("#pin-label"),
   tagsBtn: $("#tags-btn"),
   moreBtn: $("#more-btn"),
   listView: $("#list-view"),
@@ -43,6 +47,16 @@ const ui = {
   editorView: $("#editor-view"),
   tagPicker: $("#tag-picker"),
   editor: $<HTMLTextAreaElement>("#editor"),
+  preview: $("#preview"),
+  previewLabel: $("#preview-label"),
+  togglePreview: $("#toggle-preview"),
+  formatActions: $("#format-actions"),
+  fmtCheckbox: $<HTMLButtonElement>("#fmt-checkbox"),
+  fmtBullet: $<HTMLButtonElement>("#fmt-bullet"),
+  fmtNumbered: $<HTMLButtonElement>("#fmt-numbered"),
+  fmtOutdent: $<HTMLButtonElement>("#fmt-outdent"),
+  fmtIndent: $<HTMLButtonElement>("#fmt-indent"),
+  fmtUndo: $<HTMLButtonElement>("#fmt-undo"),
   count: $("#count"),
   status: $("#status"),
   fab: $("#fab"),
@@ -65,6 +79,7 @@ let editingId: string | null = null;
 let isNewNote = false;
 let dirty = false;
 let saving = false;
+let previewMode = false;
 let saveTimer: number | undefined;
 let retryTimer: number | undefined;
 let lastWriteAt = 0;
@@ -80,6 +95,17 @@ let sheetTitleKey: keyof Strings | null = null;
 let tagFormId: string | null = null;
 let tagFormName = "";
 let tagFormColor: NoteColor = "yellow";
+
+interface UndoSnapshot {
+  text: string;
+  start: number;
+  end: number;
+}
+
+let undoStack: UndoSnapshot[] = [];
+let lastUndoAt = 0;
+let lastUndoKind: "type" | "toolbar" | "" = "";
+let toolbarAction = false;
 
 /* ---------------------------------------------------------------- helpers */
 
@@ -139,8 +165,9 @@ function applyStaticText(): void {
   document.title = S.title;
   ui.search.placeholder = S.search;
   ui.search.setAttribute("aria-label", S.search);
-  ui.back.setAttribute("aria-label", S.back);
-  ui.back.title = S.back;
+  ui.titleInput.placeholder = S.titlePlaceholder;
+  ui.titleInput.setAttribute("aria-label", S.titleLabel);
+  ui.titleInput.maxLength = MAX_TITLE;
   ui.tagsBtn.setAttribute("aria-label", S.tags);
   ui.tagsBtn.title = S.tags;
   ui.moreBtn.setAttribute("aria-label", S.more);
@@ -152,12 +179,26 @@ function applyStaticText(): void {
   ui.editor.placeholder = S.placeholder;
   ui.editor.setAttribute("aria-label", S.editNote);
   ui.editor.maxLength = MAX_TEXT;
+  ui.previewLabel.textContent = previewMode ? S.edit : S.preview;
+  const labels: [HTMLButtonElement, string][] = [
+    [ui.fmtCheckbox, S.fmtCheckbox],
+    [ui.fmtBullet, S.fmtBullet],
+    [ui.fmtNumbered, S.fmtNumbered],
+    [ui.fmtOutdent, S.fmtOutdent],
+    [ui.fmtIndent, S.fmtIndent],
+    [ui.fmtUndo, S.fmtUndo],
+  ];
+  for (const [button, label] of labels) {
+    button.setAttribute("aria-label", label);
+    button.title = label;
+  }
 }
 
 function renderHeader(): void {
   if (editingId !== null) {
-    ui.title.textContent = S.editNote;
-    ui.back.hidden = false;
+    ui.app.dataset.view = "editor";
+    ui.searchRow.hidden = true;
+    ui.titleInput.hidden = false;
     ui.tagsBtn.hidden = true;
     ui.moreBtn.hidden = false;
     const note = editingNote();
@@ -168,11 +209,13 @@ function renderHeader(): void {
       ui.pin.setAttribute("aria-pressed", String(pinned));
       ui.pin.setAttribute("aria-label", pinned ? S.unpin : S.pin);
       ui.pin.title = pinned ? S.unpin : S.pin;
+      ui.pinLabel.textContent = pinned ? S.pinnedOn : S.pin;
     }
     return;
   }
-  ui.title.textContent = view === "archive" ? S.titleArchive : view === "trash" ? S.titleTrash : S.title;
-  ui.back.hidden = view === "list";
+  ui.app.dataset.view = view;
+  ui.searchRow.hidden = false;
+  ui.titleInput.hidden = true;
   ui.tagsBtn.hidden = view !== "list";
   ui.moreBtn.hidden = false;
   ui.pin.hidden = true;
@@ -191,6 +234,7 @@ function visibleNotes(): Note[] {
   const needle = query.trim().toLowerCase();
   if (needle) {
     list = list.filter((note) => {
+      if (note.title.toLowerCase().includes(needle)) return true;
       if (note.text.toLowerCase().includes(needle)) return true;
       const tag = tagOf(note.tag);
       return tag ? tag.name.toLowerCase().includes(needle) : false;
@@ -266,24 +310,44 @@ function noteCard(note: Note): HTMLButtonElement {
   card.dataset.id = note.id;
   const tag = tagOf(note.tag);
   if (tag) card.dataset.color = tag.color;
+  const title = note.title.trim();
+  const body = plainPreview(note.text);
+  if (title) card.classList.add("has-title");
 
-  if (tag) {
+  if (tag || (note.pinned && note.deleted === null)) {
     const top = document.createElement("div");
     top.className = "note-top";
-    const dot = document.createElement("span");
-    dot.className = "dot";
-    dot.dataset.color = tag.color;
-    const name = document.createElement("span");
-    name.className = "note-tag";
-    name.textContent = tag.name;
-    top.append(dot, name);
+    if (tag) {
+      const dot = document.createElement("span");
+      dot.className = "dot";
+      dot.dataset.color = tag.color;
+      const name = document.createElement("span");
+      name.className = "note-tag";
+      name.textContent = tag.name;
+      top.append(dot, name);
+    }
+    if (note.pinned && note.deleted === null) {
+      const pin = document.createElement("span");
+      pin.className = "pin-badge";
+      pin.textContent = S.pinnedOn;
+      top.append(pin);
+    }
     card.append(top);
   }
 
-  const text = document.createElement("div");
-  text.className = "note-text";
-  text.textContent = note.text;
-  card.append(text);
+  if (title) {
+    const titleEl = document.createElement("div");
+    titleEl.className = "note-title";
+    titleEl.textContent = title;
+    card.append(titleEl);
+  }
+
+  if (body) {
+    const text = document.createElement("div");
+    text.className = "note-text";
+    text.textContent = body;
+    card.append(text);
+  }
 
   const foot = document.createElement("div");
   foot.className = "note-foot";
@@ -292,13 +356,6 @@ function noteCard(note: Note): HTMLButtonElement {
   const stamp = view === "trash" ? note.deleted ?? note.updated : view === "archive" ? note.archived ?? note.updated : note.updated;
   when.textContent = formatWhen(stamp, lang);
   foot.append(when);
-  if (note.pinned && note.deleted === null) {
-    const pin = document.createElement("nt-icon");
-    pin.setAttribute("name", "flag");
-    pin.setAttribute("size", "15");
-    pin.className = "pin-mark";
-    foot.append(pin);
-  }
   card.append(foot);
 
   card.addEventListener("click", () => openEditor(note.id, false));
@@ -342,7 +399,9 @@ function renderEditor(): void {
   const note = editingNote();
   if (!note) return;
   const readOnly = note.deleted !== null;
+  const showingPreview = readOnly || previewMode;
   ui.editor.readOnly = readOnly;
+  ui.titleInput.readOnly = readOnly;
   ui.tagPicker.hidden = readOnly;
   if (!readOnly) {
     const chips: HTMLElement[] = [];
@@ -355,6 +414,17 @@ function renderEditor(): void {
   } else {
     ui.tagPicker.replaceChildren();
   }
+  ui.editor.hidden = showingPreview;
+  ui.preview.hidden = !showingPreview;
+  ui.formatActions.hidden = showingPreview;
+  ui.togglePreview.hidden = readOnly;
+  ui.previewLabel.textContent = showingPreview ? S.edit : S.preview;
+  if (showingPreview) {
+    if (ui.preview.getAttribute("text") !== note.text) ui.preview.setAttribute("text", note.text);
+    if (readOnly) ui.preview.removeAttribute("checkable");
+    else ui.preview.setAttribute("checkable", "");
+  }
+  ui.fmtUndo.disabled = undoStack.length === 0;
   updateCount();
 }
 
@@ -382,6 +452,10 @@ function openEditor(id: string, fresh = false): void {
   editingId = id;
   isNewNote = fresh;
   dirty = false;
+  previewMode = !fresh && note.deleted === null && note.text.trim() !== "";
+  undoStack = [];
+  lastUndoKind = "";
+  toolbarAction = false;
   if (saveTimer !== undefined) {
     clearTimeout(saveTimer);
     saveTimer = undefined;
@@ -390,6 +464,7 @@ function openEditor(id: string, fresh = false): void {
     clearTimeout(retryTimer);
     retryTimer = undefined;
   }
+  ui.titleInput.value = note.title;
   ui.editor.value = note.text;
   ui.editor.readOnly = note.deleted !== null;
   ui.editorView.hidden = false;
@@ -398,7 +473,7 @@ function openEditor(id: string, fresh = false): void {
   ui.overlay.hidden = true;
   setStatus(note.deleted === null && (savedOnce.has(note.id) || note.text.trim() !== "") ? S.saved : "");
   render();
-  editorDrop = registerBack(noteTitle(note.text, S.untitled), () => {
+  editorDrop = registerBack(noteTitle(note, S.untitled), () => {
     editorDrop = null;
     closeEditorInternal(true);
   });
@@ -406,18 +481,9 @@ function openEditor(id: string, fresh = false): void {
     requestAnimationFrame(() => {
       if (editingId !== id) return;
       ui.tagPicker.querySelector<HTMLElement>(".chip.on")?.scrollIntoView({ inline: "center", block: "nearest" });
-      ui.editor.focus({ preventScroll: true });
+      if (!previewMode) ui.editor.focus({ preventScroll: true });
     });
   }
-}
-
-function closeEditorByButton(): void {
-  if (editorDrop) {
-    const drop = editorDrop;
-    editorDrop = null;
-    drop();
-  }
-  closeEditorInternal(true);
 }
 
 function closeEditorInternal(persist = true): void {
@@ -443,14 +509,16 @@ function closeEditorInternal(persist = true): void {
       if (savedOnce.has(note.id)) {
         note.deleted = Date.now();
         note.updated = note.deleted;
-        void saveInBackground({ ...note });
+        note.title = note.title.slice(0, MAX_TITLE);
+        void saveInBackground({ ...note, title: note.title.trim() });
       } else {
         notes = notes.filter((item) => item.id !== note.id);
       }
     } else if (dirty) {
       note.updated = Date.now();
       note.tag = note.tag && tagOf(note.tag) ? note.tag : null;
-      void saveInBackground({ ...note });
+      note.title = note.title.slice(0, MAX_TITLE);
+      void saveInBackground({ ...note, title: note.title.trim() });
     }
   } else if (note && !persist) {
     if (isNewNote && note.text.trim() === "" && !savedOnce.has(note.id)) {
@@ -460,6 +528,10 @@ function closeEditorInternal(persist = true): void {
   editingId = null;
   isNewNote = false;
   dirty = false;
+  previewMode = false;
+  undoStack = [];
+  lastUndoKind = "";
+  toolbarAction = false;
   ui.editorView.hidden = true;
   ui.listView.hidden = false;
   render();
@@ -502,7 +574,8 @@ async function persistEditing(): Promise<void> {
   let problem = false;
   note.updated = Date.now();
   note.tag = note.tag && tagOf(note.tag) ? note.tag : null;
-  const snapshot: Note = { ...note };
+  note.title = note.title.slice(0, MAX_TITLE);
+  const snapshot: Note = { ...note, title: note.title.trim() };
   setStatus(S.saving);
   try {
     await saveNote(snapshot);
@@ -557,7 +630,8 @@ async function saveInBackground(snapshot: Note, tries = 0): Promise<void> {
 async function saveNoteNow(note: Note): Promise<void> {
   note.updated = Date.now();
   note.tag = note.tag && tagOf(note.tag) ? note.tag : null;
-  const snapshot: Note = { ...note };
+  note.title = note.title.slice(0, MAX_TITLE);
+  const snapshot: Note = { ...note, title: note.title.trim() };
   try {
     await saveNote(snapshot);
     savedOnce.add(note.id);
@@ -588,6 +662,159 @@ function flushEditing(): void {
   if (editingId !== null && dirty) void persistEditing();
 }
 
+/* --------------------------------------------------------- markdown editing */
+
+function updateUndoButton(): void {
+  ui.fmtUndo.disabled = undoStack.length === 0;
+}
+
+function pushUndo(snapshot: UndoSnapshot, kind: "type" | "toolbar"): void {
+  const now = Date.now();
+  if (kind === "type" && lastUndoKind === "type" && now - lastUndoAt < 800 && undoStack.length > 0) {
+    lastUndoAt = now;
+    return;
+  }
+  undoStack.push(snapshot);
+  if (undoStack.length > 100) undoStack.shift();
+  lastUndoAt = now;
+  lastUndoKind = kind;
+  updateUndoButton();
+}
+
+function applyEditorText(text: string, start: number, end: number, record: boolean, kind: "type" | "toolbar" = "toolbar"): void {
+  const note = editingNote();
+  if (!note || note.deleted !== null) return;
+  const current = ui.editor.value;
+  if (record && current !== text) {
+    pushUndo({ text: current, start: ui.editor.selectionStart ?? current.length, end: ui.editor.selectionEnd ?? current.length }, kind);
+  }
+  ui.editor.value = text;
+  ui.editor.focus({ preventScroll: true });
+  const max = text.length;
+  ui.editor.setSelectionRange(Math.min(start, max), Math.min(end, max));
+  toolbarAction = true;
+  ui.editor.dispatchEvent(new Event("input", { bubbles: true }));
+  toolbarAction = false;
+}
+
+function lineBlock(text: string, start: number, end: number): { from: number; to: number; lines: string[] } {
+  const from = text.lastIndexOf("\n", start - 1) + 1;
+  let to: number;
+  if (start === end) {
+    const newline = text.indexOf("\n", start);
+    to = newline < 0 ? text.length : newline;
+  } else {
+    const newline = text.indexOf("\n", end - 1);
+    to = newline < 0 ? text.length : newline;
+  }
+  return { from, to, lines: text.slice(from, to).split("\n") };
+}
+
+function editLines(transform: (lines: string[]) => string[]): void {
+  const note = editingNote();
+  if (!note || note.deleted !== null || previewMode) return;
+  const value = ui.editor.value;
+  const start = ui.editor.selectionStart ?? value.length;
+  const end = ui.editor.selectionEnd ?? value.length;
+  const block = lineBlock(value, start, end);
+  const nextBlock = transform([...block.lines]).join("\n");
+  const delta = nextBlock.length - (block.to - block.from);
+  const nextText = value.slice(0, block.from) + nextBlock + value.slice(block.to);
+  if (nextText === value) return;
+  const clamp = (position: number) => Math.max(block.from, Math.min(block.from + nextBlock.length, position + delta));
+  applyEditorText(nextText, clamp(start), clamp(end), true);
+}
+
+function withIndent(line: string): { indent: string; rest: string } {
+  const match = line.match(/^(\s*)(.*)$/);
+  return { indent: match?.[1] ?? "", rest: match?.[2] ?? "" };
+}
+
+const LIST_PREFIX = /^([-*+]|\d+\.)\s+(\[[ xX]\]\s+)?/;
+
+function toggleCheckbox(): void {
+  editLines((lines) =>
+    lines.map((line) => {
+      const { indent, rest } = withIndent(line);
+      if (/^[-*+]\s\[[ xX]\]\s/.test(rest)) return line;
+      const content = rest.replace(LIST_PREFIX, "");
+      return `${indent}- [ ] ${content}`;
+    }),
+  );
+}
+
+function toggleBullet(): void {
+  editLines((lines) =>
+    lines.map((line) => {
+      const { indent, rest } = withIndent(line);
+      if (/^[-*+]\s(?!\[[ xX]\]\s)/.test(rest)) return line;
+      const content = rest.replace(LIST_PREFIX, "");
+      return `${indent}- ${content}`;
+    }),
+  );
+}
+
+function toggleNumbered(): void {
+  let number = 1;
+  editLines((lines) =>
+    lines.map((line) => {
+      const { indent, rest } = withIndent(line);
+      if (rest.trim() === "" && lines.length > 1) return line;
+      const content = rest.replace(LIST_PREFIX, "");
+      return `${indent}${number++}. ${content}`;
+    }),
+  );
+}
+
+function indentLines(): void {
+  editLines((lines) => lines.map((line) => `  ${line}`));
+}
+
+function outdentLines(): void {
+  editLines((lines) => lines.map((line) => line.replace(/^(\t| {1,2})/, "")));
+}
+
+function undoEdit(): void {
+  const note = editingNote();
+  if (!note || note.deleted !== null || previewMode) return;
+  const snapshot = undoStack.pop();
+  if (!snapshot) return;
+  lastUndoKind = "";
+  updateUndoButton();
+  applyEditorText(snapshot.text, snapshot.start, snapshot.end, false);
+  setStatus("");
+}
+
+function togglePreview(): void {
+  const note = editingNote();
+  if (!note || note.deleted !== null) return;
+  previewMode = !previewMode;
+  if (previewMode) {
+    if (dirty) void persistEditing();
+  } else {
+    ui.editor.value = note.text;
+    requestAnimationFrame(() => {
+      if (editingId === note.id && !previewMode) ui.editor.focus({ preventScroll: true });
+    });
+  }
+  renderEditor();
+}
+
+function refreshEditorBackTitle(): void {
+  if (editingId === null || sheetBuilder !== null) return;
+  const note = editingNote();
+  if (!note) return;
+  if (editorDrop) {
+    const drop = editorDrop;
+    editorDrop = null;
+    drop();
+  }
+  editorDrop = registerBack(noteTitle(note, S.untitled), () => {
+    editorDrop = null;
+    closeEditorInternal(true);
+  });
+}
+
 /* ------------------------------------------------------------------- sheets */
 
 function hideSheet(): void {
@@ -598,6 +825,7 @@ function hideSheet(): void {
 }
 
 function closeSheet(): void {
+  const hadSheet = sheetDrop !== null || sheetBuilder !== null;
   if (sheetDrop) {
     const drop = sheetDrop;
     sheetDrop = null;
@@ -605,6 +833,7 @@ function closeSheet(): void {
   }
   hideSheet();
   render();
+  if (hadSheet && editingId !== null) refreshEditorBackTitle();
 }
 
 function redrawSheet(): void {
@@ -1106,7 +1335,10 @@ async function reload(): Promise<void> {
       }
     } else if (!dirty && remote.updated > local.updated) {
       notes = loaded.notes;
+      if (ui.titleInput.value !== remote.title) ui.titleInput.value = remote.title;
       if (ui.editor.value !== remote.text) ui.editor.value = remote.text;
+      undoStack = [];
+      lastUndoKind = "";
       setStatus(S.saved);
     } else {
       notes = [...loaded.notes.filter((note) => note.id !== local.id), local];
@@ -1140,14 +1372,25 @@ function setView(next: "list" | "archive" | "trash"): void {
 
 /* ------------------------------------------------------------------ events */
 
-ui.back.addEventListener("click", () => {
-  if (editingId !== null) closeEditorByButton();
-  else if (view !== "list") setView("list");
-});
 ui.pin.addEventListener("click", togglePin);
 ui.tagsBtn.addEventListener("click", () => openTagSheet());
 ui.moreBtn.addEventListener("click", () => openMoreSheet());
 ui.fab.addEventListener("click", createNote);
+ui.titleInput.addEventListener("input", () => {
+  const note = editingNote();
+  if (!note || note.deleted !== null) return;
+  note.title = ui.titleInput.value;
+  scheduleSave();
+});
+ui.titleInput.addEventListener("change", refreshEditorBackTitle);
+ui.titleInput.addEventListener("keydown", (event) => {
+  if (event.key !== "Enter" || event.isComposing) return;
+  event.preventDefault();
+  if (previewMode) togglePreview();
+  requestAnimationFrame(() => {
+    if (editingId !== null && !previewMode) ui.editor.focus({ preventScroll: true });
+  });
+});
 ui.search.addEventListener("input", () => {
   query = ui.search.value;
   renderList();
@@ -1157,13 +1400,37 @@ ui.sheetClose.addEventListener("click", () => closeSheet());
 ui.editor.addEventListener("input", () => {
   const note = editingNote();
   if (!note || note.deleted !== null) return;
+  const previous = note.text;
+  if (!toolbarAction && previous !== ui.editor.value) {
+    pushUndo({ text: previous, start: ui.editor.selectionStart ?? ui.editor.value.length, end: ui.editor.selectionEnd ?? ui.editor.value.length }, "type");
+  }
   note.text = ui.editor.value;
   updateCount();
+  updateUndoButton();
   scheduleSave();
 });
 ui.editor.addEventListener("blur", () => {
   if (editingId !== null && dirty) void persistEditing();
 });
+ui.preview.addEventListener("change", (event) => {
+  const note = editingNote();
+  if (!note || note.deleted !== null || !previewMode) return;
+  const detail = (event as CustomEvent<{ text?: string }>).detail;
+  const text = typeof detail?.text === "string" ? detail.text : "";
+  if (!text || text === note.text) return;
+  pushUndo({ text: note.text, start: 0, end: 0 }, "toolbar");
+  note.text = text;
+  ui.editor.value = text;
+  updateCount();
+  scheduleSave();
+});
+ui.fmtCheckbox.addEventListener("click", toggleCheckbox);
+ui.fmtBullet.addEventListener("click", toggleBullet);
+ui.fmtNumbered.addEventListener("click", toggleNumbered);
+ui.fmtOutdent.addEventListener("click", outdentLines);
+ui.fmtIndent.addEventListener("click", indentLines);
+ui.fmtUndo.addEventListener("click", undoEdit);
+ui.togglePreview.addEventListener("click", togglePreview);
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && !ui.overlay.hidden) {
     event.preventDefault();
