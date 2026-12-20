@@ -1,0 +1,23 @@
+{
+  "name": { "zh": "便签", "en": "Sticky Notes" },
+  "description": {
+    "zh": "随手记下想法，按标签着色，像便签墙一样查看和搜索",
+    "en": "Jot down quick thoughts, color them by tag, and browse them as a note wall"
+  },
+  "author": { "name": "sugarmaster666" },
+  "version": "1.0.0",
+  "api": "1.2",
+  "categories": ["tool"],
+  "icon": "icon.svg",
+  "screens": ["phone", "computer"],
+  "screenshots": ["screenshot.png", "screenshot-editor.png"],
+  "pages": [
+    {
+      "id": "notes",
+      "title": { "zh": "便签", "en": "Notes" },
+      "icon": "icon.svg",
+      "file": "index.html"
+    }
+  ],
+  "panels": [{ "id": "quick", "at": "next", "file": "panel.html" }]
+}

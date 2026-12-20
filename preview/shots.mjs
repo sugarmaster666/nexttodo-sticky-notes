@@ -1,0 +1,49 @@
+// Renders the mock pages to PNGs: the two packaged screenshots, plus previews/out for checking themes and layouts.
+// Run after `npm run build && node preview/build.mjs`: node preview/shots.mjs
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { launch, serve } from "./cdp.mjs";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const root = join(here, "..");
+const out = join(here, "out");
+const server = await serve(root);
+const browser = await launch({ port: 9341 });
+
+async function shot(name, url, { width = 390, height = 844, scale = 2, mobile = true, ready } = {}) {
+  await browser.setViewport(width, height, scale, mobile);
+  await browser.navigate(`${server.url}${url}`);
+  if (ready) await browser.waitFor(ready);
+  await browser.wait(350);
+  const file = join(out, name);
+  await browser.screenshot(file);
+  console.log(`preview/out/${name}`);
+}
+
+try {
+  await browser.setViewport(390, 844, 2, true);
+  await browser.navigate(`${server.url}/preview/page.html?demo=1&lang=zh`);
+  await browser.waitFor(`document.querySelectorAll('.note-card').length > 0`);
+  await browser.wait(350);
+  await browser.screenshot(join(root, "screenshot.png"));
+  console.log("screenshot.png");
+
+  await browser.navigate(`${server.url}/preview/page.html?demo=1&lang=zh&open=editor`);
+  await browser.waitFor(`!document.querySelector('#editor-view').hidden`);
+  await browser.wait(450);
+  await browser.screenshot(join(root, "screenshot-editor.png"));
+  console.log("screenshot-editor.png");
+
+  await shot("phone-light.png", "/preview/page.html?demo=1&lang=zh", { ready: `document.querySelectorAll('.note-card').length > 0` });
+  await shot("phone-dark.png", "/preview/page.html?demo=1&lang=zh&dark=1", { ready: `document.querySelectorAll('.note-card').length > 0` });
+  await shot("phone-en.png", "/preview/page.html?demo=1&lang=en", { ready: `document.querySelectorAll('.note-card').length > 0` });
+  await shot("phone-empty.png", "/preview/page.html?fresh=1&lang=zh", { ready: `!document.querySelector('#empty').hidden` });
+  await shot("phone-tags.png", "/preview/page.html?demo=1&lang=zh&open=tags", { ready: `!document.querySelector('#overlay').hidden` });
+  await shot("phone-editor-dark.png", "/preview/page.html?demo=1&lang=zh&dark=1&open=editor", { ready: `!document.querySelector('#editor-view').hidden` });
+  await shot("wide-light.png", "/preview/page.html?demo=1&lang=zh&wide=1", { width: 1100, height: 760, scale: 1, mobile: false, ready: `document.querySelectorAll('.note-card').length > 0` });
+  await shot("panel.png", "/preview/panel.html?demo=1&lang=zh&place=panel", { width: 390, height: 560, scale: 2, mobile: true, ready: `!document.querySelector('#pinned').hidden` });
+  await shot("panel-dark.png", "/preview/panel.html?demo=1&lang=zh&place=panel&dark=1", { width: 390, height: 560, scale: 2, mobile: true, ready: `!document.querySelector('#pinned').hidden` });
+} finally {
+  await browser.close();
+  await server.close();
+}

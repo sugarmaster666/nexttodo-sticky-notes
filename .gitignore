@@ -1,0 +1,5 @@
+node_modules/
+dist/
+preview/out/
+preview/page.html
+preview/panel.html

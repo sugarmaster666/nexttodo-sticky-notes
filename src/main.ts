@@ -1,0 +1,1191 @@
+import "./style.css";
+import {
+  COLORS,
+  MAX_NAME,
+  MAX_TEXT,
+  buildExport,
+  formatWhen,
+  loadAll,
+  newNote,
+  newTag,
+  noteTitle,
+  parseImport,
+  pickColor,
+  removeNote,
+  removeTag,
+  saveNote,
+  saveTag,
+  usageBytes,
+  type ImportData,
+  type Note,
+  type NoteColor,
+  type Tag,
+} from "./notes";
+import { colorName, dict, fmt, langOf, type Lang, type Strings } from "./i18n";
+
+const $ = <T extends Element = HTMLElement>(selector: string): T => {
+  const found = document.querySelector<T>(selector);
+  if (!found) throw new Error(`Missing element: ${selector}`);
+  return found;
+};
+
+const ui = {
+  back: $("#back"),
+  title: $("#title"),
+  pin: $("#pin-btn"),
+  tagsBtn: $("#tags-btn"),
+  moreBtn: $("#more-btn"),
+  listView: $("#list-view"),
+  search: $<HTMLInputElement>("#search"),
+  chips: $("#chips"),
+  grid: $("#grid"),
+  empty: $("#empty"),
+  editorView: $("#editor-view"),
+  tagPicker: $("#tag-picker"),
+  editor: $<HTMLTextAreaElement>("#editor"),
+  count: $("#count"),
+  status: $("#status"),
+  fab: $("#fab"),
+  overlay: $("#overlay"),
+  scrim: $("#scrim"),
+  sheet: $("#sheet"),
+  sheetTitle: $("#sheet-title"),
+  sheetClose: $("#sheet-close"),
+  sheetBody: $("#sheet-body"),
+};
+
+let lang: Lang = langOf(nt.context.language);
+let S: Strings = dict(lang);
+let notes: Note[] = [];
+let tags: Tag[] = [];
+let view: "list" | "archive" | "trash" = "list";
+let filter: "all" | "none" | string = "all";
+let query = "";
+let editingId: string | null = null;
+let isNewNote = false;
+let dirty = false;
+let saving = false;
+let saveTimer: number | undefined;
+let retryTimer: number | undefined;
+let lastWriteAt = 0;
+let reloadToken = 0;
+const savedOnce = new Set<string>();
+
+let editorDrop: (() => void) | null = null;
+let sheetDrop: (() => void) | null = null;
+let viewDrop: (() => void) | null = null;
+let sheetBuilder: ((body: HTMLElement) => void) | null = null;
+let sheetTitleKey: keyof Strings | null = null;
+
+let tagFormId: string | null = null;
+let tagFormName = "";
+let tagFormColor: NoteColor = "yellow";
+
+/* ---------------------------------------------------------------- helpers */
+
+function showToast(message: string): void {
+  void nt.ui.toast(message);
+}
+
+function errorCode(error: unknown): string | undefined {
+  return error && typeof error === "object" && "code" in error ? String((error as { code: unknown }).code) : undefined;
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function isFull(error: unknown): boolean {
+  const message = errorMessage(error).toLowerCase();
+  return message.includes("1 mb") || message.includes("storage") || message.includes("quota") || message.includes("full") || message.includes("存储") || message.includes("空间已满");
+}
+
+function formatSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(2)} MB`;
+}
+
+function tagOf(id: string | null): Tag | undefined {
+  return id ? tags.find((tag) => tag.id === id) : undefined;
+}
+
+function editingNote(): Note | undefined {
+  return editingId ? notes.find((note) => note.id === editingId) : undefined;
+}
+
+function sortedTags(): Tag[] {
+  return [...tags].sort((a, b) => a.created - b.created);
+}
+
+/** One level of NextTodo's back: the phone's back key, the title bar's back, Esc in a dialog. */
+function registerBack(title: string, onBack: () => void): () => void {
+  let active = true;
+  const off = nt.ui.onBack(() => {
+    if (!active) return;
+    active = false;
+    onBack();
+  }, { title });
+  return () => {
+    if (!active) return;
+    active = false;
+    off();
+  };
+}
+
+/* --------------------------------------------------------------- rendering */
+
+function applyStaticText(): void {
+  document.title = S.title;
+  ui.search.placeholder = S.search;
+  ui.search.setAttribute("aria-label", S.search);
+  ui.back.setAttribute("aria-label", S.back);
+  ui.back.title = S.back;
+  ui.tagsBtn.setAttribute("aria-label", S.tags);
+  ui.tagsBtn.title = S.tags;
+  ui.moreBtn.setAttribute("aria-label", S.more);
+  ui.moreBtn.title = S.more;
+  ui.fab.setAttribute("aria-label", S.newNote);
+  ui.fab.title = S.newNote;
+  ui.sheetClose.setAttribute("aria-label", S.close);
+  ui.sheetClose.title = S.close;
+  ui.editor.placeholder = S.placeholder;
+  ui.editor.setAttribute("aria-label", S.editNote);
+  ui.editor.maxLength = MAX_TEXT;
+}
+
+function renderHeader(): void {
+  if (editingId !== null) {
+    ui.title.textContent = S.editNote;
+    ui.back.hidden = false;
+    ui.tagsBtn.hidden = true;
+    ui.moreBtn.hidden = false;
+    const note = editingNote();
+    ui.pin.hidden = !note || note.deleted !== null;
+    if (note) {
+      const pinned = note.pinned;
+      ui.pin.classList.toggle("on", pinned);
+      ui.pin.setAttribute("aria-pressed", String(pinned));
+      ui.pin.setAttribute("aria-label", pinned ? S.unpin : S.pin);
+      ui.pin.title = pinned ? S.unpin : S.pin;
+    }
+    return;
+  }
+  ui.title.textContent = view === "archive" ? S.titleArchive : view === "trash" ? S.titleTrash : S.title;
+  ui.back.hidden = view === "list";
+  ui.tagsBtn.hidden = view !== "list";
+  ui.moreBtn.hidden = false;
+  ui.pin.hidden = true;
+}
+
+function visibleNotes(): Note[] {
+  let list = notes.filter((note) => {
+    if (view === "trash") return note.deleted !== null;
+    if (view === "archive") return note.deleted === null && note.archived !== null;
+    return note.deleted === null && note.archived === null;
+  });
+  if (view !== "trash" && filter !== "all") {
+    if (filter === "none") list = list.filter((note) => note.tag === null);
+    else list = list.filter((note) => note.tag === filter);
+  }
+  const needle = query.trim().toLowerCase();
+  if (needle) {
+    list = list.filter((note) => {
+      if (note.text.toLowerCase().includes(needle)) return true;
+      const tag = tagOf(note.tag);
+      return tag ? tag.name.toLowerCase().includes(needle) : false;
+    });
+  }
+  if (view === "trash") list.sort((a, b) => (b.deleted ?? 0) - (a.deleted ?? 0));
+  else if (view === "archive") list.sort((a, b) => (b.archived ?? 0) - (a.archived ?? 0));
+  else list.sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updated - a.updated);
+  return list;
+}
+
+function emptyText(): [string, string] {
+  if (query.trim()) return [S.emptySearch, S.emptySearchSub];
+  if (view === "trash") return [S.emptyTrash, S.emptySub];
+  if (view === "archive") return [S.emptyArchive, S.emptySub];
+  if (filter !== "all") return [S.emptyTag, S.emptySub];
+  return [S.emptyNotes, S.emptyNotesSub];
+}
+
+function emptyIcon(): string {
+  if (query.trim()) return "search";
+  if (view === "trash") return "trash-2";
+  return "file-text";
+}
+
+function makeChip(label: string, color: string | null, active: boolean, onSelect: () => void, showDot = true): HTMLButtonElement {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = active ? "chip on" : "chip";
+  button.setAttribute("aria-pressed", String(active));
+  if (showDot) {
+    const dot = document.createElement("span");
+    dot.className = "dot";
+    if (color) dot.dataset.color = color;
+    button.append(dot);
+  }
+  const text = document.createElement("span");
+  text.textContent = label;
+  button.append(text);
+  button.addEventListener("click", onSelect);
+  return button;
+}
+
+function makeAddChip(label: string, onSelect: () => void): HTMLButtonElement {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "chip add-chip";
+  const glyph = document.createElement("nt-icon");
+  glyph.setAttribute("name", "plus");
+  glyph.setAttribute("size", "18");
+  const text = document.createElement("span");
+  text.textContent = label;
+  button.append(glyph, text);
+  button.addEventListener("click", onSelect);
+  return button;
+}
+
+function renderChips(): void {
+  const chips: HTMLElement[] = [];
+  chips.push(makeChip(S.all, null, filter === "all", () => { filter = "all"; renderList(); }, false));
+  chips.push(makeChip(S.untagged, null, filter === "none", () => { filter = "none"; renderList(); }));
+  for (const tag of sortedTags()) {
+    chips.push(makeChip(tag.name, tag.color, filter === tag.id, () => { filter = tag.id; renderList(); }));
+  }
+  chips.push(makeAddChip(S.tags, () => openTagSheet()));
+  ui.chips.replaceChildren(...chips);
+}
+
+function noteCard(note: Note): HTMLButtonElement {
+  const card = document.createElement("button");
+  card.type = "button";
+  card.className = "note-card";
+  card.dataset.id = note.id;
+  const tag = tagOf(note.tag);
+  if (tag) card.dataset.color = tag.color;
+
+  if (tag) {
+    const top = document.createElement("div");
+    top.className = "note-top";
+    const dot = document.createElement("span");
+    dot.className = "dot";
+    dot.dataset.color = tag.color;
+    const name = document.createElement("span");
+    name.className = "note-tag";
+    name.textContent = tag.name;
+    top.append(dot, name);
+    card.append(top);
+  }
+
+  const text = document.createElement("div");
+  text.className = "note-text";
+  text.textContent = note.text;
+  card.append(text);
+
+  const foot = document.createElement("div");
+  foot.className = "note-foot";
+  const when = document.createElement("span");
+  when.className = "note-when";
+  const stamp = view === "trash" ? note.deleted ?? note.updated : view === "archive" ? note.archived ?? note.updated : note.updated;
+  when.textContent = formatWhen(stamp, lang);
+  foot.append(when);
+  if (note.pinned && note.deleted === null) {
+    const pin = document.createElement("nt-icon");
+    pin.setAttribute("name", "flag");
+    pin.setAttribute("size", "15");
+    pin.className = "pin-mark";
+    foot.append(pin);
+  }
+  card.append(foot);
+
+  card.addEventListener("click", () => openEditor(note.id, false));
+  return card;
+}
+
+function renderList(): void {
+  if (filter !== "all" && filter !== "none" && !tagOf(filter)) filter = "all";
+  renderChips();
+  const list = visibleNotes();
+  ui.grid.replaceChildren(...list.map(noteCard));
+  ui.grid.hidden = list.length === 0;
+  ui.empty.hidden = list.length > 0;
+  if (list.length === 0) {
+    const [title, sub] = emptyText();
+    const empty = document.createElement("nt-empty");
+    empty.setAttribute("icon", emptyIcon());
+    empty.textContent = title;
+    if (sub) {
+      const subEl = document.createElement("span");
+      subEl.slot = "sub";
+      subEl.textContent = sub;
+      empty.append(subEl);
+    }
+    ui.empty.replaceChildren(empty);
+  } else {
+    ui.empty.replaceChildren();
+  }
+}
+
+function updateCount(): void {
+  const note = editingNote();
+  if (note) ui.count.textContent = fmt(S.chars, { n: note.text.length });
+}
+
+function setStatus(text: string): void {
+  ui.status.textContent = text;
+}
+
+function renderEditor(): void {
+  const note = editingNote();
+  if (!note) return;
+  const readOnly = note.deleted !== null;
+  ui.editor.readOnly = readOnly;
+  ui.tagPicker.hidden = readOnly;
+  if (!readOnly) {
+    const chips: HTMLElement[] = [];
+    chips.push(makeChip(S.untagged, null, note.tag === null, () => setNoteTag(null)));
+    for (const tag of sortedTags()) {
+      chips.push(makeChip(tag.name, tag.color, note.tag === tag.id, () => setNoteTag(tag.id)));
+    }
+    chips.push(makeAddChip(S.tags, () => openTagSheet()));
+    ui.tagPicker.replaceChildren(...chips);
+  } else {
+    ui.tagPicker.replaceChildren();
+  }
+  updateCount();
+}
+
+function render(): void {
+  renderHeader();
+  renderList();
+  if (editingId !== null) {
+    renderEditor();
+    ui.listView.hidden = true;
+    ui.editorView.hidden = false;
+    ui.fab.hidden = true;
+  } else {
+    ui.listView.hidden = false;
+    ui.editorView.hidden = true;
+    ui.fab.hidden = view !== "list";
+  }
+}
+
+/* -------------------------------------------------------------- note editor */
+
+function openEditor(id: string, fresh = false): void {
+  const note = notes.find((item) => item.id === id);
+  if (!note) return;
+  closeSheet();
+  editingId = id;
+  isNewNote = fresh;
+  dirty = false;
+  if (saveTimer !== undefined) {
+    clearTimeout(saveTimer);
+    saveTimer = undefined;
+  }
+  if (retryTimer !== undefined) {
+    clearTimeout(retryTimer);
+    retryTimer = undefined;
+  }
+  ui.editor.value = note.text;
+  ui.editor.readOnly = note.deleted !== null;
+  ui.editorView.hidden = false;
+  ui.listView.hidden = true;
+  ui.fab.hidden = true;
+  ui.overlay.hidden = true;
+  setStatus(note.deleted === null && (savedOnce.has(note.id) || note.text.trim() !== "") ? S.saved : "");
+  render();
+  editorDrop = registerBack(noteTitle(note.text, S.untitled), () => {
+    editorDrop = null;
+    closeEditorInternal(true);
+  });
+  if (note.deleted === null) {
+    requestAnimationFrame(() => {
+      if (editingId !== id) return;
+      ui.tagPicker.querySelector<HTMLElement>(".chip.on")?.scrollIntoView({ inline: "center", block: "nearest" });
+      ui.editor.focus({ preventScroll: true });
+    });
+  }
+}
+
+function closeEditorByButton(): void {
+  if (editorDrop) {
+    const drop = editorDrop;
+    editorDrop = null;
+    drop();
+  }
+  closeEditorInternal(true);
+}
+
+function closeEditorInternal(persist = true): void {
+  if (editingId === null) return;
+  const id = editingId;
+  const note = notes.find((item) => item.id === id);
+  closeSheet();
+  if (saveTimer !== undefined) {
+    clearTimeout(saveTimer);
+    saveTimer = undefined;
+  }
+  if (retryTimer !== undefined) {
+    clearTimeout(retryTimer);
+    retryTimer = undefined;
+  }
+  if (editorDrop) {
+    const drop = editorDrop;
+    editorDrop = null;
+    drop();
+  }
+  if (note && persist && note.deleted === null) {
+    if (note.text.trim() === "") {
+      if (savedOnce.has(note.id)) {
+        note.deleted = Date.now();
+        note.updated = note.deleted;
+        void saveInBackground({ ...note });
+      } else {
+        notes = notes.filter((item) => item.id !== note.id);
+      }
+    } else if (dirty) {
+      note.updated = Date.now();
+      note.tag = note.tag && tagOf(note.tag) ? note.tag : null;
+      void saveInBackground({ ...note });
+    }
+  } else if (note && !persist) {
+    if (isNewNote && note.text.trim() === "" && !savedOnce.has(note.id)) {
+      notes = notes.filter((item) => item.id !== note.id);
+    }
+  }
+  editingId = null;
+  isNewNote = false;
+  dirty = false;
+  ui.editorView.hidden = true;
+  ui.listView.hidden = false;
+  render();
+}
+
+function createNote(): void {
+  const preset = filter !== "all" && filter !== "none" && tagOf(filter) ? filter : null;
+  const note = newNote(preset);
+  notes.push(note);
+  isNewNote = true;
+  openEditor(note.id, true);
+}
+
+function scheduleSave(): void {
+  dirty = true;
+  setStatus("");
+  if (saveTimer !== undefined) clearTimeout(saveTimer);
+  const delay = Math.max(900, 1600 - (Date.now() - lastWriteAt));
+  saveTimer = window.setTimeout(() => {
+    saveTimer = undefined;
+    void persistEditing();
+  }, delay);
+}
+
+async function persistEditing(): Promise<void> {
+  if (saving || editingId === null) return;
+  const note = editingNote();
+  if (!note || note.deleted !== null || !dirty) return;
+  if (note.text.length > MAX_TEXT) {
+    setStatus(fmt(S.noteTooLong, { n: MAX_TEXT }));
+    return;
+  }
+  if (saveTimer !== undefined) {
+    clearTimeout(saveTimer);
+    saveTimer = undefined;
+  }
+  saving = true;
+  dirty = false;
+  let retry = false;
+  let problem = false;
+  note.updated = Date.now();
+  note.tag = note.tag && tagOf(note.tag) ? note.tag : null;
+  const snapshot: Note = { ...note };
+  setStatus(S.saving);
+  try {
+    await saveNote(snapshot);
+    savedOnce.add(note.id);
+    lastWriteAt = Date.now();
+    if (editingId === note.id && !dirty) setStatus(S.saved);
+    updateCount();
+    renderList();
+  } catch (error) {
+    const code = errorCode(error);
+    if (code === "too_fast") {
+      dirty = true;
+      retry = true;
+      setStatus(S.waiting);
+      if (retryTimer !== undefined) clearTimeout(retryTimer);
+      retryTimer = window.setTimeout(() => {
+        retryTimer = undefined;
+        void persistEditing();
+      }, 4000);
+    } else {
+      dirty = true;
+      problem = true;
+      const message = isFull(error) ? S.storageFull : S.saveFailed;
+      setStatus(message);
+      showToast(message);
+    }
+  } finally {
+    saving = false;
+    if (!retry && !problem && dirty && editingId === note.id && retryTimer === undefined && saveTimer === undefined) {
+      scheduleSave();
+    }
+  }
+}
+
+async function saveInBackground(snapshot: Note, tries = 0): Promise<void> {
+  try {
+    await saveNote(snapshot);
+    savedOnce.add(snapshot.id);
+    lastWriteAt = Date.now();
+  } catch (error) {
+    if (errorCode(error) === "too_fast" && tries < 15) {
+      window.setTimeout(() => {
+        const latest = notes.find((item) => item.id === snapshot.id);
+        if (latest) void saveInBackground({ ...latest }, tries + 1);
+      }, 4000);
+      return;
+    }
+    showToast(isFull(error) ? S.storageFull : S.saveFailed);
+  }
+}
+
+async function saveNoteNow(note: Note): Promise<void> {
+  note.updated = Date.now();
+  note.tag = note.tag && tagOf(note.tag) ? note.tag : null;
+  const snapshot: Note = { ...note };
+  try {
+    await saveNote(snapshot);
+    savedOnce.add(note.id);
+    lastWriteAt = Date.now();
+    render();
+  } catch (error) {
+    showToast(isFull(error) ? S.storageFull : S.saveFailed);
+  }
+}
+
+function setNoteTag(tagId: string | null): void {
+  const note = editingNote();
+  if (!note || note.deleted !== null || note.tag === tagId) return;
+  note.tag = tagId;
+  renderEditor();
+  void saveNoteNow(note);
+}
+
+function togglePin(): void {
+  const note = editingNote();
+  if (!note || note.deleted !== null) return;
+  note.pinned = !note.pinned;
+  renderHeader();
+  void saveNoteNow(note);
+}
+
+function flushEditing(): void {
+  if (editingId !== null && dirty) void persistEditing();
+}
+
+/* ------------------------------------------------------------------- sheets */
+
+function hideSheet(): void {
+  sheetBuilder = null;
+  sheetTitleKey = null;
+  ui.overlay.hidden = true;
+  ui.sheetBody.replaceChildren();
+}
+
+function closeSheet(): void {
+  if (sheetDrop) {
+    const drop = sheetDrop;
+    sheetDrop = null;
+    drop();
+  }
+  hideSheet();
+  render();
+}
+
+function redrawSheet(): void {
+  if (!sheetBuilder) return;
+  ui.sheetBody.replaceChildren();
+  sheetBuilder(ui.sheetBody);
+}
+
+function openSheet(titleKey: keyof Strings, build: (body: HTMLElement) => void): void {
+  closeSheet();
+  sheetTitleKey = titleKey;
+  ui.sheetTitle.textContent = S[titleKey];
+  sheetBuilder = build;
+  ui.overlay.hidden = false;
+  redrawSheet();
+  sheetDrop = registerBack(S[titleKey], () => {
+    sheetDrop = null;
+    hideSheet();
+    render();
+  });
+}
+
+function iconButton(icon: string, label: string, onClick: () => void): HTMLButtonElement {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "icon-btn";
+  button.setAttribute("aria-label", label);
+  button.title = label;
+  const glyph = document.createElement("nt-icon");
+  glyph.setAttribute("name", icon);
+  glyph.setAttribute("size", "20");
+  button.append(glyph);
+  button.addEventListener("click", onClick);
+  return button;
+}
+
+function menuButton(label: string, icon: string, action: () => void, danger = false): HTMLButtonElement {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = danger ? "menu-row danger" : "menu-row";
+  const glyph = document.createElement("nt-icon");
+  glyph.setAttribute("name", icon);
+  glyph.setAttribute("size", "20");
+  const text = document.createElement("span");
+  text.textContent = label;
+  button.append(glyph, text);
+  button.addEventListener("click", action);
+  return button;
+}
+
+function openMoreSheet(): void {
+  if (editingId !== null) openSheet("more", buildEditorMenu);
+  else openSheet("more", buildListMenu);
+}
+
+function buildListMenu(body: HTMLElement): void {
+  if (view === "list") {
+    body.append(
+      menuButton(S.titleArchive, "file-text", () => {
+        closeSheet();
+        setView("archive");
+      }),
+    );
+    body.append(
+      menuButton(S.titleTrash, "trash-2", () => {
+        closeSheet();
+        setView("trash");
+      }),
+    );
+  } else if (view === "trash") {
+    body.append(menuButton(S.emptyTrashAction, "trash-2", () => void emptyTrash(), true));
+  }
+  body.append(menuButton(S.export, "download", doExport));
+  body.append(menuButton(S.import, "upload", () => void doImport()));
+  body.append(
+    menuButton(S.storage, "info", () => {
+      closeSheet();
+      showToast(fmt(S.storageUsed, { used: formatSize(usageBytes(notes, tags)) }));
+    }),
+  );
+}
+
+function buildEditorMenu(body: HTMLElement): void {
+  const note = editingNote();
+  if (!note) return;
+  if (note.deleted !== null) {
+    body.append(menuButton(S.restore, "rotate-ccw", () => void restoreNote(note)));
+    body.append(menuButton(S.deletePermanently, "trash-2", () => void deleteForever(note), true));
+    return;
+  }
+  body.append(menuButton(note.archived !== null ? S.unarchive : S.archive, "file-text", () => void toggleArchive(note)));
+  body.append(
+    menuButton(S.copyText, "copy", () => {
+      const text = note.text;
+      closeSheet();
+      nt.device
+        .copy(text)
+        .then(() => showToast(S.copied))
+        .catch(() => showToast(S.copyFailed));
+    }),
+  );
+  body.append(menuButton(S.moveToTrash, "trash-2", () => void trashNote(note), true));
+}
+
+async function toggleArchive(note: Note): Promise<void> {
+  if (note.text.trim() === "") {
+    closeSheet();
+    closeEditorInternal(true);
+    return;
+  }
+  const archiving = note.archived === null;
+  note.archived = archiving ? Date.now() : null;
+  note.updated = Date.now();
+  const snapshot: Note = { ...note };
+  closeSheet();
+  closeEditorInternal(false);
+  try {
+    await saveNote(snapshot);
+    savedOnce.add(note.id);
+    lastWriteAt = Date.now();
+    showToast(archiving ? S.archived : S.unarchived);
+  } catch (error) {
+    showToast(isFull(error) ? S.storageFull : S.saveFailed);
+  }
+}
+
+async function trashNote(note: Note): Promise<void> {
+  if (note.text.trim() === "") {
+    closeSheet();
+    closeEditorInternal(true);
+    return;
+  }
+  note.deleted = Date.now();
+  note.updated = note.deleted;
+  const snapshot: Note = { ...note };
+  closeSheet();
+  closeEditorInternal(false);
+  try {
+    await saveNote(snapshot);
+    savedOnce.add(note.id);
+    lastWriteAt = Date.now();
+    showToast(S.trashed);
+  } catch (error) {
+    showToast(isFull(error) ? S.storageFull : S.saveFailed);
+  }
+}
+
+async function restoreNote(note: Note): Promise<void> {
+  note.deleted = null;
+  note.updated = Date.now();
+  const snapshot: Note = { ...note };
+  closeSheet();
+  closeEditorInternal(false);
+  try {
+    await saveNote(snapshot);
+    savedOnce.add(note.id);
+    lastWriteAt = Date.now();
+    showToast(S.restored);
+  } catch (error) {
+    showToast(isFull(error) ? S.storageFull : S.saveFailed);
+  }
+}
+
+async function deleteForever(note: Note): Promise<void> {
+  const ok = await nt.ui.confirm(S.deleteConfirm);
+  if (!ok) return;
+  try {
+    await removeNote(note.id);
+  } catch (error) {
+    showToast(isFull(error) ? S.storageFull : S.saveFailed);
+    return;
+  }
+  notes = notes.filter((item) => item.id !== note.id);
+  savedOnce.delete(note.id);
+  closeSheet();
+  closeEditorInternal(false);
+  showToast(S.deleted);
+}
+
+async function emptyTrash(): Promise<void> {
+  const ok = await nt.ui.confirm(S.emptyTrashConfirm);
+  if (!ok) return;
+  const targets = notes.filter((note) => note.deleted !== null);
+  let partial = false;
+  for (const note of targets) {
+    try {
+      await removeNote(note.id);
+      notes = notes.filter((item) => item.id !== note.id);
+      savedOnce.delete(note.id);
+    } catch (error) {
+      partial = true;
+      if (errorCode(error) !== "too_fast") showToast(isFull(error) ? S.storageFull : S.saveFailed);
+      break;
+    }
+  }
+  closeSheet();
+  render();
+  showToast(partial ? S.partial : S.trashEmptied);
+}
+
+/* --------------------------------------------------------------------- tags */
+
+function focusTagName(): void {
+  requestAnimationFrame(() => {
+    const input = ui.sheetBody.querySelector<HTMLInputElement>("#tag-name");
+    if (!input) return;
+    input.focus({ preventScroll: true });
+    input.setSelectionRange(input.value.length, input.value.length);
+  });
+}
+
+function openTagSheet(): void {
+  tagFormId = null;
+  tagFormName = "";
+  tagFormColor = pickColor(tags);
+  openSheet("tagsTitle", buildTagSheet);
+  focusTagName();
+}
+
+async function submitTagForm(): Promise<void> {
+  const name = tagFormName.trim();
+  if (!name) {
+    showToast(S.tagNameRequired);
+    focusTagName();
+    return;
+  }
+  if (name.length > MAX_NAME) {
+    showToast(S.tagNameTooLong);
+    focusTagName();
+    return;
+  }
+  if (tags.some((tag) => tag.id !== tagFormId && tag.name.toLowerCase() === name.toLowerCase())) {
+    showToast(S.tagNameExists);
+    focusTagName();
+    return;
+  }
+  const existing = tagFormId ? tags.find((tag) => tag.id === tagFormId) : undefined;
+  const before = existing ? { name: existing.name, color: existing.color } : null;
+  let tag: Tag;
+  if (existing) {
+    existing.name = name;
+    existing.color = tagFormColor;
+    tag = existing;
+  } else {
+    tag = newTag(name, tagFormColor);
+    tags.push(tag);
+  }
+  try {
+    await saveTag(tag);
+    tagFormId = null;
+    tagFormName = "";
+    tagFormColor = pickColor(tags);
+    redrawSheet();
+    render();
+    focusTagName();
+  } catch (error) {
+    if (existing && before) {
+      existing.name = before.name;
+      existing.color = before.color;
+    } else {
+      tags = tags.filter((item) => item.id !== tag.id);
+    }
+    redrawSheet();
+    render();
+    showToast(isFull(error) ? S.storageFull : S.saveFailed);
+  }
+}
+
+async function deleteTag(tag: Tag): Promise<void> {
+  const ok = await nt.ui.confirm(fmt(S.tagDeleteConfirm, { name: tag.name }));
+  if (!ok) return;
+  try {
+    await removeTag(tag.id);
+  } catch (error) {
+    showToast(isFull(error) ? S.storageFull : S.saveFailed);
+    return;
+  }
+  tags = tags.filter((item) => item.id !== tag.id);
+  for (const note of notes) if (note.tag === tag.id) note.tag = null;
+  if (filter === tag.id) filter = "all";
+  if (tagFormId === tag.id) {
+    tagFormId = null;
+    tagFormName = "";
+    tagFormColor = pickColor(tags);
+  }
+  redrawSheet();
+  render();
+  showToast(S.tagDeleted);
+}
+
+function buildTagSheet(body: HTMLElement): void {
+  const form = document.createElement("div");
+  form.className = "tag-form";
+
+  const input = document.createElement("input");
+  input.id = "tag-name";
+  input.type = "text";
+  input.maxLength = MAX_NAME;
+  input.placeholder = S.tagName;
+  input.autocomplete = "off";
+  input.value = tagFormName;
+  input.setAttribute("aria-label", S.tagName);
+  input.addEventListener("input", () => {
+    tagFormName = input.value;
+  });
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && !event.isComposing) {
+      event.preventDefault();
+      void submitTagForm();
+    }
+  });
+  form.append(input);
+
+  const swatches = document.createElement("div");
+  swatches.className = "swatches";
+  swatches.setAttribute("role", "group");
+  for (const color of COLORS) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = color === tagFormColor ? "swatch on" : "swatch";
+    button.dataset.color = color;
+    button.setAttribute("aria-label", colorName(color, lang));
+    button.setAttribute("aria-pressed", String(color === tagFormColor));
+    const dot = document.createElement("span");
+    dot.className = "dot";
+    button.append(dot);
+    button.addEventListener("click", () => {
+      tagFormColor = color;
+      for (const item of swatches.querySelectorAll<HTMLButtonElement>(".swatch")) {
+        const on = item.dataset.color === color;
+        item.classList.toggle("on", on);
+        item.setAttribute("aria-pressed", String(on));
+      }
+    });
+    swatches.append(button);
+  }
+  form.append(swatches);
+
+  const actions = document.createElement("div");
+  actions.className = "tag-actions";
+  const save = document.createElement("nt-button");
+  save.textContent = tagFormId ? S.save : S.add;
+  save.addEventListener("click", () => void submitTagForm());
+  actions.append(save);
+  if (tagFormId) {
+    const cancel = document.createElement("nt-button");
+    cancel.setAttribute("variant", "text");
+    cancel.textContent = S.cancel;
+    cancel.addEventListener("click", () => {
+      tagFormId = null;
+      tagFormName = "";
+      tagFormColor = pickColor(tags);
+      redrawSheet();
+      focusTagName();
+    });
+    actions.append(cancel);
+  }
+  form.append(actions);
+  body.append(form);
+
+  if (tags.length === 0) {
+    const hint = document.createElement("p");
+    hint.className = "hint";
+    hint.textContent = S.noTags;
+    body.append(hint);
+    const hint2 = document.createElement("p");
+    hint2.className = "hint";
+    hint2.textContent = S.tagsHint;
+    body.append(hint2);
+    return;
+  }
+
+  const list = document.createElement("div");
+  list.className = "tag-list";
+  for (const tag of sortedTags()) {
+    const row = document.createElement("div");
+    row.className = "tag-row";
+    const dot = document.createElement("span");
+    dot.className = "dot";
+    dot.dataset.color = tag.color;
+    const name = document.createElement("span");
+    name.className = "tag-row-name";
+    name.textContent = tag.name;
+    const count = document.createElement("span");
+    count.className = "tag-row-count";
+    count.textContent = fmt(S.noteCount, { n: notes.filter((note) => note.tag === tag.id && note.deleted === null).length });
+    const edit = iconButton("pencil", S.edit, () => {
+      tagFormId = tag.id;
+      tagFormName = tag.name;
+      tagFormColor = tag.color;
+      redrawSheet();
+      focusTagName();
+    });
+    const del = iconButton("trash-2", S.delete, () => void deleteTag(tag));
+    row.append(dot, name, count, edit, del);
+    list.append(row);
+  }
+  body.append(list);
+}
+
+/* --------------------------------------------------------- export / import */
+
+function doExport(): void {
+  const data = buildExport(notes, tags);
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+  const now = new Date();
+  const name = `sticky-notes-${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}.json`;
+  closeSheet();
+  nt.files
+    .save(blob, name)
+    .then(() => showToast(S.exported))
+    .catch(() => showToast(S.saveFailed));
+}
+
+async function mergeImport(data: ImportData): Promise<{ added: number; updated: number; partial: boolean }> {
+  let added = 0;
+  let updated = 0;
+  let partial = false;
+  const tagMap = new Map(tags.map((tag) => [tag.id, tag]));
+  for (const tag of data.tags) {
+    const current = tagMap.get(tag.id);
+    if (current && current.name === tag.name && current.color === tag.color) continue;
+    try {
+      await saveTag(tag);
+      tagMap.set(tag.id, tag);
+    } catch (error) {
+      if (errorCode(error) === "too_fast") {
+        partial = true;
+        break;
+      }
+      throw error;
+    }
+  }
+  const noteMap = new Map(notes.map((note) => [note.id, note]));
+  for (const incoming of data.notes) {
+    if (partial) break;
+    const current = noteMap.get(incoming.id);
+    if (current && current.updated >= incoming.updated) continue;
+    const next: Note = { ...incoming, tag: incoming.tag && tagMap.has(incoming.tag) ? incoming.tag : null };
+    try {
+      await saveNote(next);
+      if (current) updated += 1;
+      else added += 1;
+      noteMap.set(next.id, next);
+    } catch (error) {
+      if (errorCode(error) === "too_fast") {
+        partial = true;
+        break;
+      }
+      throw error;
+    }
+  }
+  await reload();
+  return { added, updated, partial };
+}
+
+async function doImport(): Promise<void> {
+  let files: File[];
+  try {
+    files = await nt.files.open({ accept: ".json,application/json" });
+  } catch {
+    return;
+  }
+  if (files.length === 0) return;
+  closeSheet();
+  let data: ImportData;
+  try {
+    data = parseImport(await files[0].text());
+  } catch {
+    showToast(S.importFailed);
+    return;
+  }
+  try {
+    const result = await mergeImport(data);
+    showToast(result.partial ? S.partial : fmt(S.importDone, { added: result.added, updated: result.updated }));
+  } catch (error) {
+    showToast(isFull(error) ? S.storageFull : S.importFailed);
+  }
+}
+
+/* ------------------------------------------------------------------ loading */
+
+async function reload(): Promise<void> {
+  const token = ++reloadToken;
+  const loaded = await loadAll();
+  if (token !== reloadToken) return;
+  for (const note of loaded.notes) savedOnce.add(note.id);
+  const local = editingId !== null ? editingNote() : undefined;
+  tags = loaded.tags;
+  if (local && editingId !== null) {
+    const remote = loaded.notes.find((note) => note.id === local.id);
+    if (!remote) {
+      if (isNewNote || dirty) {
+        notes = [...loaded.notes, local];
+      } else {
+        notes = loaded.notes;
+        closeEditorInternal(false);
+        return;
+      }
+    } else if (!dirty && remote.updated > local.updated) {
+      notes = loaded.notes;
+      if (ui.editor.value !== remote.text) ui.editor.value = remote.text;
+      setStatus(S.saved);
+    } else {
+      notes = [...loaded.notes.filter((note) => note.id !== local.id), local];
+    }
+  } else {
+    notes = loaded.notes;
+  }
+  if (filter !== "all" && filter !== "none" && !tags.some((tag) => tag.id === filter)) filter = "all";
+  render();
+}
+
+function setView(next: "list" | "archive" | "trash"): void {
+  if (viewDrop) {
+    const drop = viewDrop;
+    viewDrop = null;
+    drop();
+  }
+  view = next;
+  filter = "all";
+  query = "";
+  ui.search.value = "";
+  if (next !== "list") {
+    const title = next === "archive" ? S.titleArchive : S.titleTrash;
+    viewDrop = registerBack(title, () => {
+      viewDrop = null;
+      setView("list");
+    });
+  }
+  render();
+}
+
+/* ------------------------------------------------------------------ events */
+
+ui.back.addEventListener("click", () => {
+  if (editingId !== null) closeEditorByButton();
+  else if (view !== "list") setView("list");
+});
+ui.pin.addEventListener("click", togglePin);
+ui.tagsBtn.addEventListener("click", () => openTagSheet());
+ui.moreBtn.addEventListener("click", () => openMoreSheet());
+ui.fab.addEventListener("click", createNote);
+ui.search.addEventListener("input", () => {
+  query = ui.search.value;
+  renderList();
+});
+ui.scrim.addEventListener("click", () => closeSheet());
+ui.sheetClose.addEventListener("click", () => closeSheet());
+ui.editor.addEventListener("input", () => {
+  const note = editingNote();
+  if (!note || note.deleted !== null) return;
+  note.text = ui.editor.value;
+  updateCount();
+  scheduleSave();
+});
+ui.editor.addEventListener("blur", () => {
+  if (editingId !== null && dirty) void persistEditing();
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !ui.overlay.hidden) {
+    event.preventDefault();
+    closeSheet();
+  }
+});
+window.addEventListener("pagehide", flushEditing);
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") flushEditing();
+});
+
+nt.on("data", () => void reload());
+nt.on("context", () => {
+  lang = langOf(nt.context.language);
+  S = dict(lang);
+  applyStaticText();
+  if (sheetBuilder && sheetTitleKey) {
+    ui.sheetTitle.textContent = S[sheetTitleKey];
+    redrawSheet();
+  }
+  render();
+});
+
+applyStaticText();
+void reload();

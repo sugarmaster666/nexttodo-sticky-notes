@@ -1,0 +1,83 @@
+/* Preview-only mock of the NextTodo components this plugin uses (not packaged). */
+(() => {
+  const ICONS = {
+    check: '<path d="M20 6 9 17l-5-5"/>',
+    x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+    plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
+    "chevron-left": '<path d="m15 18-6-6 6-6"/>',
+    "chevron-right": '<path d="m9 18 6-6-6-6"/>',
+    "rotate-ccw": '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>',
+    "trash-2": '<path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
+    pencil: '<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/>',
+    flag: '<path d="M4 22V4a1 1 0 0 1 .4-.8A6 6 0 0 1 8 2c3 0 5 2 7.333 2q2 0 3.067-.8A1 1 0 0 1 20 4v10a1 1 0 0 1-.4.8A6 6 0 0 1 16 16c-3 0-5-2-8-2a6 6 0 0 0-4 1.528"/>',
+    tag: '<path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r=".5" fill="currentColor"/>',
+    search: '<path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/>',
+    ellipsis: '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
+    info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
+    "circle-check": '<circle cx="12" cy="12" r="10"/><path d="m16 9-5.5 5.5L8 12"/>',
+    copy: '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+    download: '<path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/>',
+    upload: '<path d="M12 3v12"/><path d="m17 8-5-5-5 5"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>',
+    "file-text": '<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>',
+  };
+
+  const svg = (name, size, stroke = 1.8) =>
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${stroke}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] ?? ""}</svg>`;
+
+  const define = (name, watched, draw, css) => {
+    const roots = new WeakMap();
+    customElements.define(
+      name,
+      class extends HTMLElement {
+        static observedAttributes = watched;
+        connectedCallback() {
+          if (roots.has(this)) return;
+          const root = this.attachShadow({ mode: "open" });
+          roots.set(this, root);
+          root.innerHTML = `<style>:host([hidden]){display:none!important} *{box-sizing:border-box} ${css}</style><div class="in"></div>`;
+          this.redraw();
+        }
+        attributeChangedCallback() {
+          this.redraw();
+        }
+        redraw() {
+          const inner = roots.get(this)?.querySelector(".in");
+          if (inner) inner.innerHTML = draw(this);
+        }
+      },
+    );
+  };
+
+  define(
+    "nt-icon",
+    ["name", "size"],
+    (h) => svg(h.getAttribute("name") ?? "", Number(h.getAttribute("size")) || 20),
+    ":host { display: inline-flex; vertical-align: middle; } .in { display: contents; }",
+  );
+
+  define(
+    "nt-button",
+    ["variant", "disabled"],
+    (h) => {
+      const variant = h.getAttribute("variant");
+      const look = variant === "tonal" ? "tonal" : variant === "text" || variant === "danger" ? "" : "filled";
+      return `<button class="press ${look}" ${h.hasAttribute("disabled") ? "disabled" : ""}><slot></slot></button>`;
+    },
+    `:host { display: inline-flex; } .in { display: contents; }
+     button { position: relative; flex: auto; min-height: 40px; padding: 0 20px; border: 0; border-radius: var(--nt-radius-button); font: inherit; font-size: 14px; font-weight: 600; white-space: nowrap; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 8px; color: var(--nt-on-primary); background: var(--nt-primary); }
+     button.tonal { color: var(--nt-on-primary-container); background: var(--nt-primary-container); }
+     :host([variant="text"]) button { color: var(--nt-primary); background: none; padding: 0 14px; }
+     :host([variant="danger"]) button { color: var(--nt-error); background: none; padding: 0 14px; }
+     button:disabled { opacity: .45; cursor: default; }`,
+  );
+
+  define(
+    "nt-empty",
+    ["icon"],
+    (h) => `${h.hasAttribute("icon") ? svg(h.getAttribute("icon"), 40) : ""}<div class="title"><slot></slot></div><div class="sub"><slot name="sub"></slot></div>`,
+    `:host { display: block; padding: 48px var(--nt-space); text-align: center; color: var(--nt-text-variant); }
+     svg { opacity: .6; margin-bottom: 12px; }
+     .title { font-size: 17px; color: var(--nt-text); }
+     .sub { margin-top: 4px; font-size: 14px; }`,
+  );
+})();

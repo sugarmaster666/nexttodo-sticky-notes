@@ -1,0 +1,54 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>便签</title>
+  </head>
+  <body>
+    <main id="app">
+      <header id="bar">
+        <button id="back" class="icon-btn" type="button" hidden><nt-icon name="chevron-left" size="22"></nt-icon></button>
+        <h1 id="title"></h1>
+        <button id="pin-btn" class="icon-btn" type="button" hidden><nt-icon name="flag" size="22"></nt-icon></button>
+        <button id="tags-btn" class="icon-btn" type="button"><nt-icon name="tag" size="22"></nt-icon></button>
+        <button id="more-btn" class="icon-btn" type="button"><nt-icon name="ellipsis" size="22"></nt-icon></button>
+      </header>
+
+      <section id="list-view">
+        <div class="search-row">
+          <nt-icon name="search" size="20"></nt-icon>
+          <input id="search" type="search" autocomplete="off" spellcheck="false" />
+        </div>
+        <div id="chips" class="chips"></div>
+        <div id="scroller">
+          <div id="grid" class="grid"></div>
+          <div id="empty" class="empty-wrap" hidden></div>
+        </div>
+      </section>
+
+      <section id="editor-view" hidden>
+        <div id="tag-picker" class="chips"></div>
+        <textarea id="editor" spellcheck="false" maxlength="100000"></textarea>
+        <footer id="editor-foot">
+          <span id="count"></span>
+          <span id="status" role="status"></span>
+        </footer>
+      </section>
+
+      <button id="fab" type="button"><nt-icon name="plus" size="24"></nt-icon></button>
+
+      <div id="overlay" class="overlay" hidden>
+        <div id="scrim" class="scrim"></div>
+        <section id="sheet" class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+          <header class="sheet-head">
+            <h2 id="sheet-title"></h2>
+            <button id="sheet-close" class="icon-btn" type="button"><nt-icon name="x" size="22"></nt-icon></button>
+          </header>
+          <div id="sheet-body" class="sheet-body"></div>
+        </section>
+      </div>
+    </main>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>
