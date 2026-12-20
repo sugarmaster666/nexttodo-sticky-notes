@@ -341,6 +341,123 @@ body {
   text-overflow: ellipsis;
 }
 
+.select-mark {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 3;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 1.5px solid var(--nt-outline);
+  border-radius: 50%;
+  background: var(--nt-group);
+  color: transparent;
+  pointer-events: none;
+}
+
+.note-card.selecting .select-mark {
+  display: inline-flex;
+}
+
+.note-card.selecting .note-title,
+.note-card.selecting .note-text {
+  padding-right: 26px;
+}
+
+.note-card.selected {
+  box-shadow: 0 0 0 2px var(--nt-primary), var(--nt-card-edge);
+}
+
+.note-card.selected .select-mark {
+  border-color: var(--nt-primary);
+  background: var(--nt-primary);
+  color: var(--nt-on-primary);
+}
+
+.select-bar {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 48px;
+}
+
+.select-count {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.text-btn {
+  flex: none;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--nt-radius-button);
+  background: transparent;
+  color: var(--nt-primary);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.text-btn:hover {
+  background: var(--nt-press);
+}
+
+.text-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.select-actions {
+  flex: none;
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  padding: 6px 0 calc(var(--nt-space) * 0.75);
+  border-top: 0.5px solid var(--nt-outline-variant);
+  background: var(--nt-surface);
+}
+
+.select-action {
+  flex: 1;
+  min-width: 0;
+  min-height: 52px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 4px 2px;
+  border: 0;
+  border-radius: var(--nt-radius-small);
+  background: transparent;
+  color: var(--nt-text);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.select-action:hover {
+  background: var(--nt-press);
+}
+
+.select-action:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
 .empty-wrap {
   min-height: 100%;
   display: flex;
@@ -583,6 +700,11 @@ body {
   align-items: center;
   gap: 4px;
   padding-top: 6px;
+}
+
+.kb-open .format-bar,
+.kb-open #fab {
+  display: none !important;
 }
 
 .format-actions {

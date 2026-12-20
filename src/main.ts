@@ -11,7 +11,6 @@ import {
   newNote,
   newTag,
   parseImport,
-  pickColor,
   previewMarkdown,
   removeNote,
   removeTag,
@@ -35,6 +34,10 @@ const $ = <T extends Element = HTMLElement>(selector: string): T => {
 const ui = {
   app: $("#app"),
   searchRow: $("#search-row"),
+  selectBar: $("#select-bar"),
+  selectClose: $("#select-close"),
+  selectCount: $("#select-count"),
+  selectAll: $<HTMLButtonElement>("#select-all"),
   titleInput: $<HTMLInputElement>("#title-input"),
   pin: $("#pin-btn"),
   pinLabel: $("#pin-label"),
@@ -47,6 +50,16 @@ const ui = {
   chips: $("#chips"),
   grid: $("#grid"),
   empty: $("#empty"),
+  selectActions: $("#select-actions"),
+  selectPin: $<HTMLButtonElement>("#select-pin"),
+  selectPinLabel: $("#select-pin-label"),
+  selectTag: $<HTMLButtonElement>("#select-tag"),
+  selectTagLabel: $("#select-tag-label"),
+  selectArchive: $<HTMLButtonElement>("#select-archive"),
+  selectArchiveIcon: $("#select-archive-icon"),
+  selectArchiveLabel: $("#select-archive-label"),
+  selectDelete: $<HTMLButtonElement>("#select-delete"),
+  selectDeleteLabel: $("#select-delete-label"),
   editorView: $("#editor-view"),
   tagPicker: $("#tag-picker"),
   noteMeta: $("#note-meta"),
@@ -84,6 +97,11 @@ let tags: Tag[] = [];
 let view: "list" | "archive" | "trash" = "list";
 let filter: "all" | "none" | string = "all";
 let query = "";
+let selecting = false;
+let selectedIds = new Set<string>();
+let selectDrop: (() => void) | null = null;
+let suppressCardClickUntil = 0;
+let bulkBusy = false;
 let editingId: string | null = null;
 let isNewNote = false;
 let dirty = false;
@@ -109,7 +127,7 @@ let sheetTitleKey: keyof Strings | null = null;
 
 let tagFormId: string | null = null;
 let tagFormName = "";
-let tagFormColor: NoteColor = "yellow";
+let tagFormColor: NoteColor | null = null;
 
 interface UndoSnapshot {
   entries: string[];
@@ -119,6 +137,9 @@ interface UndoSnapshot {
 }
 
 let undoStack: UndoSnapshot[] = [];
+let typingUndoIndex = -1;
+let typingUndoAt = 0;
+let programmaticInput = false;
 
 /* ---------------------------------------------------------------- helpers */
 
@@ -173,6 +194,41 @@ function registerBack(title: string | undefined, onBack: () => void): () => void
   };
 }
 
+function startSelecting(id?: string): void {
+  if (editingId !== null || selecting) return;
+  selecting = true;
+  selectedIds = new Set(id ? [id] : []);
+  if (!selectDrop) {
+    selectDrop = registerBack(undefined, () => {
+      selectDrop = null;
+      stopSelectingInternal();
+    });
+  }
+  render();
+}
+
+function stopSelectingInternal(): void {
+  selecting = false;
+  selectedIds = new Set();
+  render();
+}
+
+function stopSelecting(): void {
+  if (selectDrop) {
+    const drop = selectDrop;
+    selectDrop = null;
+    drop();
+  }
+  stopSelectingInternal();
+}
+
+function toggleSelected(id: string): void {
+  if (!selecting) return;
+  if (selectedIds.has(id)) selectedIds.delete(id);
+  else selectedIds.add(id);
+  render();
+}
+
 /* --------------------------------------------------------------- rendering */
 
 function applyStaticText(): void {
@@ -208,6 +264,7 @@ function applyStaticText(): void {
 function renderHeader(): void {
   if (editingId !== null) {
     ui.app.dataset.view = noteMode === "edit" ? "note-edit" : "note-view";
+    ui.selectBar.hidden = true;
     ui.searchRow.hidden = true;
     ui.titleInput.hidden = false;
     ui.tagsBtn.hidden = true;
@@ -232,6 +289,16 @@ function renderHeader(): void {
     return;
   }
   ui.app.dataset.view = view;
+  ui.selectBar.hidden = !selecting;
+  if (selecting) {
+    ui.searchRow.hidden = true;
+    ui.titleInput.hidden = true;
+    ui.tagsBtn.hidden = true;
+    ui.moreBtn.hidden = true;
+    ui.pin.hidden = true;
+    ui.modeBtn.hidden = true;
+    return;
+  }
   ui.searchRow.hidden = false;
   ui.titleInput.hidden = true;
   ui.tagsBtn.hidden = view !== "list";
@@ -375,7 +442,59 @@ function noteCard(note: Note): HTMLButtonElement {
   }
   card.append(foot);
 
-  card.addEventListener("click", () => openEditor(note.id, false));
+  const mark = document.createElement("span");
+  mark.className = "select-mark";
+  const markIcon = document.createElement("nt-icon");
+  markIcon.setAttribute("name", "check");
+  markIcon.setAttribute("size", "16");
+  mark.append(markIcon);
+  card.append(mark);
+  if (selecting) {
+    card.classList.add("selecting");
+    if (selectedIds.has(note.id)) card.classList.add("selected");
+  }
+
+  card.addEventListener("click", () => {
+    if (Date.now() < suppressCardClickUntil) {
+      suppressCardClickUntil = 0;
+      return;
+    }
+    if (selecting) {
+      toggleSelected(note.id);
+      return;
+    }
+    openEditor(note.id, false);
+  });
+  if (!selecting) {
+    let pressTimer: number | undefined;
+    let startX = 0;
+    let startY = 0;
+    const clearPress = () => {
+      if (pressTimer !== undefined) {
+        clearTimeout(pressTimer);
+        pressTimer = undefined;
+      }
+    };
+    card.addEventListener("pointerdown", (event) => {
+      if (event.pointerType === "mouse" && event.button !== 0) return;
+      startX = event.clientX;
+      startY = event.clientY;
+      clearPress();
+      pressTimer = window.setTimeout(() => {
+        pressTimer = undefined;
+        suppressCardClickUntil = Date.now() + 800;
+        startSelecting(note.id);
+        if (nt.context.can.vibrate) void nt.device.vibrate(15).catch(() => {});
+      }, 500);
+    });
+    card.addEventListener("pointermove", (event) => {
+      if (Math.abs(event.clientX - startX) > 12 || Math.abs(event.clientY - startY) > 12) clearPress();
+    });
+    card.addEventListener("pointerup", clearPress);
+    card.addEventListener("pointercancel", clearPress);
+    card.addEventListener("pointerleave", clearPress);
+    card.addEventListener("contextmenu", (event) => event.preventDefault());
+  }
   return card;
 }
 
@@ -383,9 +502,14 @@ function renderList(): void {
   if (filter !== "all" && filter !== "none" && !tagOf(filter)) filter = "all";
   renderChips();
   const list = visibleNotes();
+  if (selecting) {
+    const visibleIds = new Set(list.map((note) => note.id));
+    for (const id of [...selectedIds]) if (!visibleIds.has(id)) selectedIds.delete(id);
+  }
   ui.grid.replaceChildren(...list.map(noteCard));
   ui.grid.hidden = list.length === 0;
   ui.empty.hidden = list.length > 0;
+  updateSelectionUi(list);
   if (list.length === 0) {
     const [title, sub] = emptyText();
     const empty = document.createElement("nt-empty");
@@ -401,6 +525,35 @@ function renderList(): void {
   } else {
     ui.empty.replaceChildren();
   }
+}
+
+function updateSelectionUi(list: Note[]): void {
+  if (!selecting) return;
+  const count = selectedIds.size;
+  ui.selectCount.textContent = fmt(S.selectedCount, { n: count });
+  const allSelected = list.length > 0 && list.every((note) => selectedIds.has(note.id));
+  ui.selectAll.textContent = allSelected ? S.selectNone : S.selectAll;
+  ui.selectAll.disabled = list.length === 0;
+  for (const button of [ui.selectPin, ui.selectTag, ui.selectArchive, ui.selectDelete]) {
+    button.disabled = count === 0;
+  }
+  const chosen = list.filter((note) => selectedIds.has(note.id));
+  const allPinned = chosen.length > 0 && chosen.every((note) => note.pinned);
+  ui.selectPinLabel.textContent = allPinned ? S.unpin : S.pin;
+  ui.selectTagLabel.textContent = S.tags;
+  ui.selectPin.hidden = view !== "list";
+  ui.selectTag.hidden = view === "trash";
+  if (view === "trash") {
+    ui.selectArchiveIcon.setAttribute("name", "rotate-ccw");
+    ui.selectArchiveLabel.textContent = S.restore;
+  } else if (view === "archive") {
+    ui.selectArchiveIcon.setAttribute("name", "rotate-ccw");
+    ui.selectArchiveLabel.textContent = S.unarchive;
+  } else {
+    ui.selectArchiveIcon.setAttribute("name", "folder");
+    ui.selectArchiveLabel.textContent = S.archive;
+  }
+  ui.selectDeleteLabel.textContent = view === "trash" ? S.deletePermanently : S.delete;
 }
 
 function updateCount(): void {
@@ -560,6 +713,8 @@ function renderEntriesEdit(kind: NoteKind): void {
 function render(): void {
   renderHeader();
   renderList();
+  ui.chips.hidden = selecting;
+  ui.selectActions.hidden = !selecting;
   if (editingId !== null) {
     renderNote();
     ui.listView.hidden = true;
@@ -568,7 +723,7 @@ function render(): void {
   } else {
     ui.listView.hidden = false;
     ui.editorView.hidden = true;
-    ui.fab.hidden = view !== "list";
+    ui.fab.hidden = view !== "list" || selecting;
   }
 }
 
@@ -587,7 +742,7 @@ function openEditor(id: string, fresh = false): void {
   activeEntry = 0;
   editDomDirty = true;
   pendingFocus = noteMode === "edit" ? { index: 0, start: entries[0].length, end: entries[0].length } : null;
-  undoStack = [];
+  clearUndo();
   if (saveTimer !== undefined) {
     clearTimeout(saveTimer);
     saveTimer = undefined;
@@ -671,7 +826,7 @@ function closeEditorInternal(persist = true): void {
   activeEntry = 0;
   editDomDirty = true;
   pendingFocus = null;
-  undoStack = [];
+  clearUndo();
   ui.editorView.hidden = true;
   ui.listView.hidden = false;
   render();
@@ -736,6 +891,7 @@ function createEntryEditRow(entry: string, index: number): HTMLElement {
   input.value = entry;
   input.addEventListener("input", () => {
     if (entries[index] === undefined) return;
+      if (!programmaticInput) rememberTypingUndo(index, input.selectionStart ?? input.value.length, input.selectionEnd ?? input.value.length);
     entries[index] = input.value;
     autoGrow(input);
     syncEntriesToNote();
@@ -791,6 +947,7 @@ function createTextEditRow(entry: string): HTMLElement {
   input.setAttribute("aria-label", S.editNote);
   input.value = entry;
   input.addEventListener("input", () => {
+    if (!programmaticInput) rememberTypingUndo(0, input.selectionStart ?? input.value.length, input.selectionEnd ?? input.value.length);
     entries[0] = input.value;
     autoGrow(input);
     syncEntriesToNote();
@@ -970,6 +1127,8 @@ function enterFromEntry(index: number, continuePrefix: boolean): void {
   if (!note || note.deleted !== null || noteMode !== "edit") return;
   const input = entryInput(index);
   if (!input) return;
+  typingUndoIndex = -1;
+  typingUndoAt = 0;
   const value = input.value;
   const start = input.selectionStart ?? value.length;
   const end = input.selectionEnd ?? value.length;
@@ -1014,6 +1173,8 @@ function enterFromEntry(index: number, continuePrefix: boolean): void {
 function addEntry(): void {
   const note = editingNote();
   if (!note || note.deleted !== null || noteMode !== "edit") return;
+  typingUndoIndex = -1;
+  typingUndoAt = 0;
   entries.unshift("");
   activeEntry = 0;
   pendingFocus = { index: 0, start: 0, end: 0 };
@@ -1026,6 +1187,8 @@ function addEntry(): void {
 function deleteEntry(index: number): void {
   const note = editingNote();
   if (!note || note.deleted !== null || index < 0 || index >= entries.length) return;
+  typingUndoIndex = -1;
+  typingUndoAt = 0;
   entries.splice(index, 1);
   if (noteMode === "edit" && entries.length === 0) entries = [""];
   syncEntriesToNote();
@@ -1046,6 +1209,8 @@ function deleteEntry(index: number): void {
 function moveEntry(index: number, delta: number): void {
   const note = editingNote();
   if (!note || note.deleted !== null) return;
+  typingUndoIndex = -1;
+  typingUndoAt = 0;
   const target = index + delta;
   if (target < 0 || target >= entries.length) return;
   const [item] = entries.splice(index, 1);
@@ -1084,7 +1249,7 @@ function enterEditMode(focusIndex: number | null = null): void {
   if (entries.length === 0) entries = [""];
   activeEntry = focusIndex === null ? 0 : Math.max(0, Math.min(focusIndex, entries.length - 1));
   editDomDirty = true;
-  undoStack = [];
+  clearUndo();
   pendingFocus = focusIndex === null ? null : { index: activeEntry, start: entries[activeEntry].length, end: entries[activeEntry].length };
   if (!editLayerDrop) {
     editLayerDrop = registerBack(S.editNote, () => {
@@ -1109,7 +1274,7 @@ function exitEditMode(viaBack = false): void {
   activeEntry = 0;
   pendingFocus = null;
   editDomDirty = true;
-  undoStack = [];
+  clearUndo();
   if (!hasContent(note)) {
     closeEditorInternal(true);
     return;
@@ -1273,10 +1438,28 @@ function updateUndoButton(): void {
   ui.fmtUndo.disabled = undoStack.length === 0;
 }
 
+function clearUndo(): void {
+  undoStack = [];
+  typingUndoIndex = -1;
+  typingUndoAt = 0;
+  updateUndoButton();
+}
+
 function pushUndo(snapshot: UndoSnapshot): void {
   undoStack.push(snapshot);
   if (undoStack.length > 100) undoStack.shift();
   updateUndoButton();
+}
+
+function rememberTypingUndo(index: number, start: number, end: number): void {
+  const now = Date.now();
+  if (typingUndoIndex === index && now - typingUndoAt < 900) {
+    typingUndoAt = now;
+    return;
+  }
+  pushUndo({ entries: [...entries], index, start, end });
+  typingUndoIndex = index;
+  typingUndoAt = now;
 }
 
 function applyEntryText(index: number, text: string, start: number, end: number): void {
@@ -1286,7 +1469,12 @@ function applyEntryText(index: number, text: string, start: number, end: number)
   input.focus({ preventScroll: true });
   const max = text.length;
   input.setSelectionRange(Math.min(start, max), Math.min(end, max));
-  input.dispatchEvent(new Event("input", { bubbles: true }));
+  programmaticInput = true;
+  try {
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  } finally {
+    programmaticInput = false;
+  }
 }
 
 function lineBlock(text: string, start: number, end: number): { from: number; to: number; lines: string[] } {
@@ -1316,6 +1504,8 @@ function editLines(transform: (lines: string[]) => string[]): void {
   const nextText = value.slice(0, block.from) + nextBlock + value.slice(block.to);
   if (nextText === value) return;
   pushUndo({ entries: [...entries], index: activeEntry, start, end });
+  typingUndoIndex = -1;
+  typingUndoAt = 0;
   const clamp = (position: number) => Math.max(block.from, Math.min(block.from + nextBlock.length, position + delta));
   applyEntryText(activeEntry, nextText, clamp(start), clamp(end));
 }
@@ -1377,6 +1567,8 @@ function undoEdit(): void {
   entries = [...snapshot.entries];
   activeEntry = Math.max(0, Math.min(snapshot.index, entries.length - 1));
   pendingFocus = { index: activeEntry, start: snapshot.start, end: snapshot.end };
+  typingUndoIndex = -1;
+  typingUndoAt = 0;
   syncEntriesToNote();
   editDomDirty = true;
   updateUndoButton();
@@ -1511,6 +1703,14 @@ function buildListMenu(body: HTMLElement): void {
     );
   } else if (view === "trash") {
     body.append(menuButton(S.emptyTrashAction, "trash-2", () => void emptyTrash(), true));
+  }
+  if (visibleNotes().length > 0) {
+    body.append(
+      menuButton(S.select, "circle-check", () => {
+        closeSheet();
+        startSelecting();
+      }),
+    );
   }
   body.append(menuButton(S.export, "download", doExport));
   body.append(menuButton(S.import, "upload", () => void doImport()));
@@ -1660,6 +1860,151 @@ async function emptyTrash(): Promise<void> {
   showToast(partial ? S.partial : S.trashEmptied);
 }
 
+type BulkAction = "pin" | "unpin" | "archive" | "unarchive" | "trash" | "restore" | "deleteForever";
+
+function chosenNotes(): Note[] {
+  const visible = new Set(visibleNotes().map((note) => note.id));
+  return notes.filter((note) => selectedIds.has(note.id) && visible.has(note.id));
+}
+
+function bulkMessage(action: BulkAction): string {
+  switch (action) {
+    case "pin":
+      return S.batchPinned;
+    case "unpin":
+      return S.batchUnpinned;
+    case "archive":
+      return S.batchArchived;
+    case "unarchive":
+      return S.batchUnarchived;
+    case "trash":
+      return S.batchTrashed;
+    case "restore":
+      return S.batchRestored;
+    case "deleteForever":
+      return S.batchDeleted;
+  }
+}
+
+async function bulkApply(action: BulkAction): Promise<void> {
+  if (bulkBusy) return;
+  const targets = chosenNotes();
+  if (targets.length === 0) return;
+  bulkBusy = true;
+  try {
+    if (action === "deleteForever") {
+      const ok = await nt.ui.confirm(fmt(S.deleteManyConfirm, { n: targets.length }));
+      if (!ok) return;
+    }
+    const now = Date.now();
+    let failure: unknown = null;
+    for (const note of targets) {
+      if (action === "pin" || action === "unpin") {
+        note.pinned = action === "pin";
+      } else if (action === "archive") {
+        note.archived = now;
+      } else if (action === "unarchive") {
+        note.archived = null;
+      } else if (action === "trash") {
+        note.deleted = now;
+      } else if (action === "restore") {
+        note.deleted = null;
+      }
+      note.updated = now;
+      try {
+        if (action === "deleteForever") {
+          await removeNote(note.id);
+          notes = notes.filter((item) => item.id !== note.id);
+          savedOnce.delete(note.id);
+        } else {
+          await saveNote({ ...note });
+          savedOnce.add(note.id);
+          lastWriteAt = Date.now();
+        }
+      } catch (error) {
+        failure = error;
+        break;
+      }
+    }
+    stopSelecting();
+    if (failure) {
+      showToast(isFull(failure) ? S.storageFull : S.partial);
+      void reload();
+    } else {
+      showToast(fmt(bulkMessage(action), { n: targets.length }));
+    }
+  } finally {
+    bulkBusy = false;
+  }
+}
+
+async function bulkTag(tagId: string | null): Promise<void> {
+  if (bulkBusy) return;
+  const targets = chosenNotes();
+  if (targets.length === 0) return;
+  bulkBusy = true;
+  try {
+    const now = Date.now();
+    const nextTag = tagId && tagOf(tagId) ? tagId : null;
+    let failure: unknown = null;
+    for (const note of targets) {
+      note.tag = nextTag;
+      note.updated = now;
+      try {
+        await saveNote({ ...note });
+        savedOnce.add(note.id);
+        lastWriteAt = Date.now();
+      } catch (error) {
+        failure = error;
+        break;
+      }
+    }
+    stopSelecting();
+    if (failure) {
+      showToast(isFull(failure) ? S.storageFull : S.partial);
+      void reload();
+    } else {
+      showToast(fmt(nextTag ? S.batchTagged : S.batchUntagged, { n: targets.length }));
+    }
+  } finally {
+    bulkBusy = false;
+  }
+}
+
+function tagChoiceRow(tag: Tag | null, onPick: () => void): HTMLButtonElement {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "menu-row";
+  const dot = document.createElement("span");
+  dot.className = "dot";
+  if (tag) dot.dataset.color = tag.color;
+  const text = document.createElement("span");
+  text.textContent = tag ? tag.name : S.removeTag;
+  button.append(dot, text);
+  button.addEventListener("click", onPick);
+  return button;
+}
+
+function openBulkTagSheet(): void {
+  if (chosenNotes().length === 0) return;
+  openSheet("tagsTitle", (body) => {
+    body.append(
+      tagChoiceRow(null, () => {
+        closeSheet();
+        void bulkTag(null);
+      }),
+    );
+    for (const tag of sortedTags()) {
+      body.append(
+        tagChoiceRow(tag, () => {
+          closeSheet();
+          void bulkTag(tag.id);
+        }),
+      );
+    }
+  });
+}
+
 /* --------------------------------------------------------------------- tags */
 
 function focusTagName(): void {
@@ -1674,26 +2019,27 @@ function focusTagName(): void {
 function openTagSheet(): void {
   tagFormId = null;
   tagFormName = "";
-  tagFormColor = pickColor(tags);
+  tagFormColor = null;
   openSheet("tagsTitle", buildTagSheet);
-  focusTagName();
 }
 
 async function submitTagForm(): Promise<void> {
   const name = tagFormName.trim();
   if (!name) {
     showToast(S.tagNameRequired);
-    focusTagName();
     return;
   }
   if (name.length > MAX_NAME) {
     showToast(S.tagNameTooLong);
-    focusTagName();
     return;
   }
   if (tags.some((tag) => tag.id !== tagFormId && tag.name.toLowerCase() === name.toLowerCase())) {
     showToast(S.tagNameExists);
-    focusTagName();
+    return;
+  }
+  const color = tagFormColor;
+  if (!color) {
+    showToast(S.tagColorRequired);
     return;
   }
   const existing = tagFormId ? tags.find((tag) => tag.id === tagFormId) : undefined;
@@ -1701,20 +2047,18 @@ async function submitTagForm(): Promise<void> {
   let tag: Tag;
   if (existing) {
     existing.name = name;
-    existing.color = tagFormColor;
+    existing.color = color;
     tag = existing;
   } else {
-    tag = newTag(name, tagFormColor);
+    tag = newTag(name, color);
     tags.push(tag);
   }
   try {
     await saveTag(tag);
     tagFormId = null;
     tagFormName = "";
-    tagFormColor = pickColor(tags);
-    redrawSheet();
-    render();
-    focusTagName();
+    tagFormColor = null;
+    closeSheet();
   } catch (error) {
     if (existing && before) {
       existing.name = before.name;
@@ -1743,7 +2087,7 @@ async function deleteTag(tag: Tag): Promise<void> {
   if (tagFormId === tag.id) {
     tagFormId = null;
     tagFormName = "";
-    tagFormColor = pickColor(tags);
+    tagFormColor = null;
   }
   redrawSheet();
   render();
@@ -1811,9 +2155,8 @@ function buildTagSheet(body: HTMLElement): void {
     cancel.addEventListener("click", () => {
       tagFormId = null;
       tagFormName = "";
-      tagFormColor = pickColor(tags);
+      tagFormColor = null;
       redrawSheet();
-      focusTagName();
     });
     actions.append(cancel);
   }
@@ -1834,7 +2177,13 @@ function buildTagSheet(body: HTMLElement): void {
 
   const list = document.createElement("div");
   list.className = "tag-list";
-  for (const tag of sortedTags()) {
+  fillTagList(list);
+  body.append(list);
+}
+
+function fillTagList(list: HTMLElement): void {
+  list.replaceChildren(
+    ...sortedTags().map((tag) => {
     const row = document.createElement("div");
     row.className = "tag-row";
     const dot = document.createElement("span");
@@ -1855,9 +2204,16 @@ function buildTagSheet(body: HTMLElement): void {
     });
     const del = iconButton("trash-2", S.delete, () => void deleteTag(tag));
     row.append(dot, name, count, edit, del);
-    list.append(row);
-  }
-  body.append(list);
+      return row;
+    }),
+  );
+}
+
+function refreshOpenTagList(): void {
+  if (sheetBuilder !== buildTagSheet || ui.overlay.hidden) return;
+  const list = ui.sheetBody.querySelector<HTMLElement>(".tag-list");
+  if (list && tags.length > 0) fillTagList(list);
+  else if (tags.length === 0) redrawSheet();
 }
 
 /* --------------------------------------------------------- export / import */
@@ -1964,10 +2320,10 @@ async function reload(): Promise<void> {
       if (ui.titleInput.value !== remote.title) ui.titleInput.value = remote.title;
       entries = remote.kind === "text" ? [remote.text] : splitEntries(remote.text);
       if (noteMode === "edit" && entries.length === 0) entries = [""];
-      activeEntry = Math.max(0, Math.min(activeEntry, Math.max(0, entries.length - 1)));
-      editDomDirty = true;
-      undoStack = [];
-      setStatus(S.saved);
+        activeEntry = Math.max(0, Math.min(activeEntry, Math.max(0, entries.length - 1)));
+        editDomDirty = true;
+        clearUndo();
+        setStatus(S.saved);
     } else {
       notes = [...loaded.notes.filter((note) => note.id !== local.id), local];
     }
@@ -1976,9 +2332,11 @@ async function reload(): Promise<void> {
   }
   if (filter !== "all" && filter !== "none" && !tags.some((tag) => tag.id === filter)) filter = "all";
   render();
+  refreshOpenTagList();
 }
 
 function setView(next: "list" | "archive" | "trash"): void {
+  if (selecting) stopSelecting();
   if (viewDrop) {
     const drop = viewDrop;
     viewDrop = null;
@@ -2001,6 +2359,29 @@ function setView(next: "list" | "archive" | "trash"): void {
 /* ------------------------------------------------------------------ events */
 
 ui.pin.addEventListener("click", togglePin);
+ui.selectClose.addEventListener("click", () => stopSelecting());
+ui.selectAll.addEventListener("click", () => {
+  if (!selecting) return;
+  const list = visibleNotes();
+  const all = list.length > 0 && list.every((note) => selectedIds.has(note.id));
+  selectedIds = all ? new Set() : new Set(list.map((note) => note.id));
+  render();
+});
+ui.selectPin.addEventListener("click", () => {
+  const chosen = chosenNotes();
+  const allPinned = chosen.length > 0 && chosen.every((note) => note.pinned);
+  void bulkApply(allPinned ? "unpin" : "pin");
+});
+ui.selectTag.addEventListener("click", openBulkTagSheet);
+ui.selectArchive.addEventListener("click", () => {
+  if (view === "trash") void bulkApply("restore");
+  else if (view === "archive") void bulkApply("unarchive");
+  else void bulkApply("archive");
+});
+ui.selectDelete.addEventListener("click", () => {
+  if (view === "trash") void bulkApply("deleteForever");
+  else void bulkApply("trash");
+});
 ui.modeBtn.addEventListener("click", () => {
   if (editingId === null) return;
   if (noteMode === "edit") exitEditMode(false);
@@ -2060,6 +2441,34 @@ const refitActiveEntry = () => {
 };
 window.addEventListener("resize", refitActiveEntry);
 window.visualViewport?.addEventListener("resize", refitActiveEntry);
+let softKeyboard = false;
+let fullViewportHeight = 0;
+const isTextEntry = (element: Element | null): boolean =>
+  element instanceof HTMLElement && (element.tagName === "TEXTAREA" || element.tagName === "INPUT" || element.isContentEditable);
+const syncSoftKeyboard = (): void => {
+  const height = window.visualViewport?.height ?? window.innerHeight;
+  if (!fullViewportHeight) {
+    fullViewportHeight = height;
+    return;
+  }
+  const typing = isTextEntry(document.activeElement);
+  if (softKeyboard) {
+    if (!typing || height >= fullViewportHeight - 80) {
+      softKeyboard = false;
+      document.documentElement.classList.remove("kb-open");
+    }
+  } else if (typing && height < fullViewportHeight - 140) {
+    softKeyboard = true;
+    document.documentElement.classList.add("kb-open");
+  } else {
+    fullViewportHeight = height;
+  }
+};
+window.addEventListener("resize", syncSoftKeyboard);
+window.visualViewport?.addEventListener("resize", syncSoftKeyboard);
+document.addEventListener("focusin", () => window.setTimeout(syncSoftKeyboard, 250));
+document.addEventListener("focusout", () => window.setTimeout(syncSoftKeyboard, 250));
+syncSoftKeyboard();
 
 nt.on("data", () => void reload());
 nt.on("context", () => {

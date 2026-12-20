@@ -38,6 +38,14 @@ const startNote = async (kind) => {
   await clickText(".kind-option", kind);
   await browser.waitFor(`document.querySelector('#app').dataset.view === "note-edit"`);
 };
+const selectFirstTwo = async () => {
+  for (let index = 0; index < 2; index += 1) {
+    await browser.evaluate(`document.querySelectorAll('.note-card')[${index}].click()`);
+    await browser.wait(100);
+  }
+  await browser.waitFor("document.querySelectorAll('.note-card.selected').length === 2");
+  return browser.evaluate("[...document.querySelectorAll('.note-card.selected')].map((el) => el.dataset.id)");
+};
 const keys = () => browser.evaluate("window.__mock.storage.keys()");
 const get = (key) => browser.evaluate(`window.__mock.storage.get(${JSON.stringify(key)})`);
 const count = (selector) => browser.evaluate(`document.querySelectorAll(${JSON.stringify(selector)}).length`);
@@ -109,9 +117,19 @@ try {
   // Create a tag.
   await click(".add-chip");
   await browser.waitFor("!document.querySelector('#overlay').hidden");
+  assert(await browser.evaluate("document.activeElement !== document.querySelector('#tag-name')"), "opening the tag sheet does not raise the keyboard");
+  assert((await count(".swatch.on")) === 0, "a new tag starts without a preselected colour");
   await setValue("#tag-name", "测试");
+  await browser.evaluate(`document.querySelector('#tag-name').dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }))`);
+  await browser.wait(150);
+  assert(await browser.evaluate("!document.querySelector('#overlay').hidden"), "a tag without a colour is not added");
+  assert((await count(".swatch.on")) === 0, "the form waits for the user to pick a colour");
   await click('.swatch[data-color="green"]');
-  await click(".tag-actions nt-button");
+  await browser.evaluate(`document.querySelector('#tag-name').dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }))`);
+  await browser.waitFor("document.querySelector('#overlay').hidden");
+  assert(true, "Enter adds the tag and closes the tag sheet");
+  await click(".add-chip");
+  await browser.waitFor("!document.querySelector('#overlay').hidden");
   await browser.waitFor("document.querySelectorAll('.tag-row').length === 1");
   const tagKey = (await keys()).find((key) => key.startsWith("tag:"));
   const tag = await get(tagKey);
@@ -142,6 +160,14 @@ try {
   assert((await entryValues())[0] === "- [ ] 第一条便签", "checkbox list adds Markdown checkboxes");
   await click("#fmt-undo");
   assert((await entryValues())[0] === "1. 第一条便签", "undo restores the previous entry text");
+  await click("#fmt-undo");
+  assert((await entryValues())[0] === "- 第一条便签", "undo steps back through toolbar edits");
+  await click("#fmt-undo");
+  assert((await entryValues())[0] === "第一条便签", "undo steps back through toolbar edits again");
+  await click("#fmt-undo");
+  assert((await entryValues())[0] === "", "undo also reverts typing");
+  assert(await browser.evaluate("document.querySelector('#fmt-undo').disabled === true"), "undo is disabled when there is nothing left");
+  assert(await browser.evaluate("document.querySelector('#fmt-undo svg path').getAttribute('d').startsWith('M9 14')"), "the undo button uses the left-turning arrow");
 
   // Enter continues checkboxes and lists, and an empty item leaves the list.
   await setEntry(0, "- [ ] 第一项");
@@ -400,6 +426,15 @@ try {
   })()`);
   await browser.waitFor(`window.__mock.storage.keys().some((key) => key.startsWith('note:') && window.__mock.storage.get(key).title === '整篇测试' && window.__mock.storage.get(key).kind === 'text' && window.__mock.storage.get(key).text.includes('\\n\\n'))`, 6000);
   assert(true, "free note keeps blank lines and saves as a text note");
+  assert(await browser.evaluate("!document.querySelector('#format-bar').hidden"), "the format bar is available while editing a free note");
+  await browser.setViewport(390, 500, 2, true);
+  await browser.wait(300);
+  assert(await browser.evaluate("document.documentElement.classList.contains('kb-open')"), "the page notices a shrunken viewport while typing");
+  assert(await browser.evaluate("getComputedStyle(document.querySelector('#format-bar')).display === 'none'"), "the format bar stays out of the way while the keyboard is open");
+  await browser.setViewport(390, 844, 2, true);
+  await browser.wait(300);
+  assert(await browser.evaluate("!document.documentElement.classList.contains('kb-open')"), "the keyboard state clears");
+  assert(await browser.evaluate("getComputedStyle(document.querySelector('#format-bar')).display !== 'none'"), "the format bar returns when the keyboard closes");
   await click("#mode-btn");
   await browser.waitFor(`document.querySelector('#app').dataset.view === "note-view"`);
   assert((await count("#entries-view .text-body")) === 1, "a free note shows one rendered body");
@@ -414,6 +449,125 @@ try {
   await browser.waitFor("document.querySelector('#overlay').hidden");
   await browser.evaluate("window.__mock.back()");
   await browser.waitFor(`document.querySelector('#app').dataset.view === "list"`);
+
+  // One more note to keep after the bulk actions.
+  await startNote("条目便签");
+  await setValue("#title-input", "保留便签");
+  await setEntry(0, "留着");
+  await browser.waitFor("window.__mock.storage.keys().some((key) => key.startsWith('note:') && window.__mock.storage.get(key).title === '保留便签')", 6000);
+  await click("#mode-btn");
+  await browser.waitFor(`document.querySelector('#app').dataset.view === "note-view"`);
+  await browser.evaluate("window.__mock.back()");
+  await browser.waitFor(`document.querySelector('#app').dataset.view === "list"`);
+
+  // More tags, and the tag sheet lists every tag.
+  for (const [name, color] of [["批量标签", "blue"], ["标签二", "red"], ["标签三", "teal"], ["标签四", "purple"]]) {
+    await click(".add-chip");
+    await browser.waitFor("!document.querySelector('#overlay').hidden");
+    await setValue("#tag-name", name);
+    await click(`.swatch[data-color="${color}"]`);
+    await browser.evaluate(`document.querySelector('#tag-name').dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }))`);
+    await browser.waitFor("document.querySelector('#overlay').hidden");
+  }
+  await click(".add-chip");
+  await browser.waitFor("!document.querySelector('#overlay').hidden");
+  const tagTotal = (await keys()).filter((key) => key.startsWith("tag:")).length;
+  assert((await count(".tag-row")) === tagTotal, "the tag sheet lists every saved tag");
+  assert(tagTotal >= 4, "several tags are listed");
+  await click("#sheet-close");
+  await browser.waitFor("document.querySelector('#overlay').hidden");
+
+  // Hold a card to enter multi-select.
+  const held = await centerOf(".note-card");
+  await browser.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: held.x, y: held.y, id: 1 }] });
+  await browser.wait(650);
+  await browser.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await browser.wait(300);
+  assert(await browser.evaluate("!document.querySelector('#select-bar').hidden"), "holding a card enters multi-select");
+  assert((await browser.evaluate("document.querySelector('#select-count').textContent")).includes("1"), "the held card is selected");
+  assert(await browser.evaluate("document.querySelector('#fab').hidden === true"), "the add button hides while selecting");
+  assert(await browser.evaluate("getComputedStyle(document.querySelector('.note-card .select-mark')).display !== 'none'"), "cards show their selection circle");
+  await click("#select-close");
+  await browser.waitFor("document.querySelector('#select-bar').hidden");
+  await browser.wait(900);
+
+  // The more menu also enters multi-select, with select all and clear.
+  await click("#more-btn");
+  assert(await browser.evaluate("[...document.querySelectorAll('.menu-row')].some((el) => el.textContent.includes('多选'))"), "the list menu offers multi-select");
+  await clickText(".menu-row", "多选");
+  await browser.waitFor("!document.querySelector('#select-bar').hidden");
+  await click("#select-all");
+  await browser.waitFor("document.querySelectorAll('.note-card.selected').length === document.querySelectorAll('.note-card').length");
+  assert((await browser.evaluate("document.querySelector('#select-all').textContent")).includes("取消全选"), "select all switches to clear selection");
+  await click("#select-all");
+  await browser.waitFor("document.querySelectorAll('.note-card.selected').length === 0");
+  const pinnedIds = await selectFirstTwo();
+  await click("#select-pin");
+  await browser.waitFor("document.querySelector('#select-bar').hidden");
+  await browser.waitFor(`${JSON.stringify(pinnedIds)}.every((id) => window.__mock.storage.get('note:' + id)?.pinned === true)`, 6000);
+  assert(true, "multi-select pins notes");
+
+  await click("#more-btn");
+  await clickText(".menu-row", "多选");
+  await browser.waitFor("!document.querySelector('#select-bar').hidden");
+  const taggedIds = await selectFirstTwo();
+  await click("#select-tag");
+  await browser.waitFor("!document.querySelector('#overlay').hidden");
+  assert(await browser.evaluate("[...document.querySelectorAll('.menu-row')].some((el) => el.textContent.includes('批量标签'))"), "bulk tagging lists the saved tags");
+  await clickText(".menu-row", "批量标签");
+  await browser.waitFor("document.querySelector('#select-bar').hidden");
+  await browser.waitFor(`${JSON.stringify(taggedIds)}.every((id) => Boolean(window.__mock.storage.get('note:' + id)?.tag))`, 6000);
+  assert(true, "multi-select tags notes");
+
+  await click("#more-btn");
+  await clickText(".menu-row", "多选");
+  await browser.waitFor("!document.querySelector('#select-bar').hidden");
+  const archivedIds = await selectFirstTwo();
+  await click("#select-archive");
+  await browser.waitFor("document.querySelector('#select-bar').hidden");
+  await browser.waitFor(`${JSON.stringify(archivedIds)}.every((id) => Boolean(window.__mock.storage.get('note:' + id)?.archived))`, 6000);
+  assert(true, "multi-select archives notes");
+  await click("#more-btn");
+  await clickText(".menu-row", "归档");
+  await browser.waitFor(`document.querySelector('#app').dataset.view === "archive"`);
+  assert((await count(".note-card")) >= 2, "archived notes appear under Archive");
+  await click("#more-btn");
+  await clickText(".menu-row", "多选");
+  await browser.waitFor("!document.querySelector('#select-bar').hidden");
+  const unarchivedIds = await selectFirstTwo();
+  await click("#select-archive");
+  await browser.waitFor("document.querySelector('#select-bar').hidden");
+  await browser.waitFor(`${JSON.stringify(unarchivedIds)}.every((id) => window.__mock.storage.get('note:' + id)?.archived === null)`, 6000);
+  assert(true, "multi-select unarchives notes under Archive");
+  await browser.evaluate("window.__mock.back()");
+  await browser.waitFor(`document.querySelector('#app').dataset.view === "list"`);
+
+  await click("#more-btn");
+  await clickText(".menu-row", "多选");
+  await browser.waitFor("!document.querySelector('#select-bar').hidden");
+  const trashedIds = await selectFirstTwo();
+  await click("#select-delete");
+  await browser.waitFor("document.querySelector('#select-bar').hidden");
+  await browser.waitFor(`${JSON.stringify(trashedIds)}.every((id) => Boolean(window.__mock.storage.get('note:' + id)?.deleted))`, 6000);
+  assert(true, "multi-select moves notes to trash");
+  assert((await count(".note-card")) === 1, "the list keeps the notes that were not selected");
+  await click("#more-btn");
+  await clickText(".menu-row", "回收站");
+  await browser.waitFor(`document.querySelector('#app').dataset.view === "trash"`);
+  assert((await count(".note-card")) === 2, "trashed notes appear under Trash");
+  await click("#more-btn");
+  await clickText(".menu-row", "多选");
+  await browser.waitFor("!document.querySelector('#select-bar').hidden");
+  await click("#select-all");
+  await browser.waitFor("document.querySelectorAll('.note-card.selected').length === 2");
+  await browser.evaluate("window.__mock.confirmResult = true");
+  await click("#select-delete");
+  await browser.waitFor("document.querySelector('#select-bar').hidden");
+  await browser.waitFor(`${JSON.stringify(trashedIds)}.every((id) => !window.__mock.storage.keys().includes('note:' + id))`, 6000);
+  assert(true, "multi-select deletes notes permanently");
+  await browser.evaluate("window.__mock.back()");
+  await browser.waitFor(`document.querySelector('#app').dataset.view === "list"`);
+  assert((await count(".note-card")) === 1, "one note remains for the cleanup checks");
 
   // Language switch.
   await browser.evaluate(`window.__mock.setContext({ language: "en" })`);

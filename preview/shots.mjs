@@ -48,6 +48,19 @@ try {
   await browser.screenshot(join(root, "screenshot-new.png"));
   console.log("screenshot-new.png");
 
+  await browser.navigate(`${server.url}/preview/page.html?demo=1&lang=zh&chrome=1`);
+  await browser.waitFor(`document.querySelectorAll('.note-card').length > 0`);
+  await browser.evaluate("document.querySelector('#more-btn').click()");
+  await browser.waitFor("!document.querySelector('#overlay').hidden");
+  await browser.evaluate("[...document.querySelectorAll('.menu-row')].find((el) => el.textContent.includes('多选')).click()");
+  await browser.waitFor("!document.querySelector('#select-bar').hidden");
+  await browser.evaluate("document.querySelectorAll('.note-card')[0].click()");
+  await browser.wait(80);
+  await browser.evaluate("document.querySelectorAll('.note-card')[1].click()");
+  await browser.wait(250);
+  await browser.screenshot(join(root, "screenshot-select.png"));
+  console.log("screenshot-select.png");
+
   await shot("phone-light.png", "/preview/page.html?demo=1&lang=zh&chrome=1", { ready: `document.querySelectorAll('.note-card').length > 0` });
   await shot("phone-dark.png", "/preview/page.html?demo=1&lang=zh&dark=1&chrome=1", { ready: `document.querySelectorAll('.note-card').length > 0` });
   await shot("phone-en.png", "/preview/page.html?demo=1&lang=en&chrome=1", { ready: `document.querySelectorAll('.note-card').length > 0` });

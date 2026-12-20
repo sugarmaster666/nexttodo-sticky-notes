@@ -12,6 +12,11 @@
           <nt-icon name="search" size="20"></nt-icon>
           <input id="search" type="search" autocomplete="off" spellcheck="false" />
         </div>
+        <div id="select-bar" class="select-bar" hidden>
+          <button id="select-close" class="icon-btn" type="button"><nt-icon name="x" size="22"></nt-icon></button>
+          <span id="select-count" class="select-count"></span>
+          <button id="select-all" class="text-btn" type="button"></button>
+        </div>
         <input id="title-input" class="title-input" type="text" maxlength="200" autocomplete="off" hidden />
         <button id="pin-btn" class="pin-btn" type="button" hidden>
           <nt-icon name="flag" size="18"></nt-icon>
@@ -27,6 +32,24 @@
         <div id="scroller">
           <div id="grid" class="grid"></div>
           <div id="empty" class="empty-wrap" hidden></div>
+        </div>
+        <div id="select-actions" class="select-actions" hidden>
+          <button id="select-pin" class="select-action" type="button">
+            <nt-icon name="flag" size="20"></nt-icon>
+            <span id="select-pin-label"></span>
+          </button>
+          <button id="select-tag" class="select-action" type="button">
+            <nt-icon name="tag" size="20"></nt-icon>
+            <span id="select-tag-label"></span>
+          </button>
+          <button id="select-archive" class="select-action" type="button">
+            <nt-icon id="select-archive-icon" name="folder" size="20"></nt-icon>
+            <span id="select-archive-label"></span>
+          </button>
+          <button id="select-delete" class="select-action" type="button">
+            <nt-icon name="trash-2" size="20"></nt-icon>
+            <span id="select-delete-label"></span>
+          </button>
         </div>
       </section>
 
@@ -91,7 +114,10 @@
               </svg>
             </button>
             <button id="fmt-undo" class="fmt-btn" type="button">
-              <nt-icon name="rotate-ccw" size="20"></nt-icon>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M9 14 4 9l5-5" />
+                <path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5v0a5.5 5.5 0 0 1-5.5 5.5H11" />
+              </svg>
             </button>
           </div>
         </div>
