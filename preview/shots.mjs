@@ -70,8 +70,6 @@ try {
   await shot("phone-note-dark.png", "/preview/page.html?demo=1&lang=zh&dark=1&open=note&chrome=1", { ready: `document.querySelector('#app').dataset.view === "note-view"` });
   await shot("phone-editor-dark.png", "/preview/page.html?demo=1&lang=zh&dark=1&open=editor&chrome=1", { ready: `document.querySelector('#app').dataset.view === "note-edit"` });
   await shot("wide-light.png", "/preview/page.html?demo=1&lang=zh&wide=1", { width: 1100, height: 760, scale: 1, mobile: false, ready: `document.querySelectorAll('.note-card').length > 0` });
-  await shot("panel.png", "/preview/panel.html?demo=1&lang=zh&place=panel", { width: 390, height: 560, scale: 2, mobile: true, ready: `!document.querySelector('#pinned').hidden` });
-  await shot("panel-dark.png", "/preview/panel.html?demo=1&lang=zh&place=panel&dark=1", { width: 390, height: 560, scale: 2, mobile: true, ready: `!document.querySelector('#pinned').hidden` });
 } finally {
   await browser.close();
   await server.close();

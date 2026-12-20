@@ -74,18 +74,16 @@
   if (params.get("fresh") === "1") raw.clear();
   if (params.get("seed") === "1" || (params.get("demo") === "1" && raw.keys().length === 0)) seedDemo();
 
-  const place = params.get("place") === "panel" ? "panel" : "page";
   const language = params.get("lang") === "en" ? "en" : "zh";
   const dark = params.get("dark") === "1";
   const chrome = params.get("chrome") === "1";
   document.documentElement.dataset.dark = dark ? "1" : "0";
-  document.documentElement.dataset.place = place;
   document.documentElement.dataset.chrome = chrome ? "1" : "0";
 
   const context = {
     plugin: "sugarmaster666/nexttodo-sticky-notes",
-    place,
-    id: place === "panel" ? "quick" : "notes",
+    place: "page",
+    id: "notes",
     user: "preview",
     language,
     theme: { base: "default", controls: "default", motion: "default", dark },

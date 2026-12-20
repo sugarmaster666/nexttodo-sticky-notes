@@ -200,33 +200,6 @@ export function tagNameKey(name: string): string {
   return normalizeTagName(name).toLowerCase();
 }
 
-/** A colour no tag uses yet, else the next in turn. */
-export function pickColor(tags: Tag[]): NoteColor {
-  const used = new Set(tags.map((tag) => tag.color));
-  return COLORS.find((color) => !used.has(color)) ?? COLORS[tags.length % COLORS.length];
-}
-
-/** Markdown reduced to the words it shows, for cards and titles. */
-export function plainPreview(markdown: string): string {
-  return markdown
-    .replace(/```[\s\S]*?```/g, " ")
-    .replace(/`([^`]*)`/g, "$1")
-    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/^\s{0,3}#{1,6}\s+/gm, "")
-    .replace(/^\s*[-*+]\s\[[ xX]\]\s+/gm, "")
-    .replace(/^\s*[-*+]\s+/gm, "")
-    .replace(/^\s*\d+\.\s+/gm, "")
-    .replace(/^\s*>\s?/gm, "")
-    .replace(/(\*\*|__)(.*?)\1/g, "$2")
-    .replace(/\*([^*\n]+)\*/g, "$1")
-    .replace(/_([^_\n]+)_/g, "$1")
-    .replace(/~~(.*?)~~/g, "$1")
-    .replace(/^\s*[-*_]{3,}\s*$/gm, "")
-    .replace(/\n{2,}/g, "\n")
-    .trim();
-}
-
 const ENTRY_TASK = /^(\s*)([-*+]|\d+[.)])\s+\[([ xX])\]\s*/;
 const ENTRY_ORDERED = /^\s*\d+[.)]\s+/;
 const ENTRY_UNORDERED = /^\s*[-*+]\s+/;
@@ -262,17 +235,6 @@ export function previewMarkdown(text: string, kind: NoteKind = "text"): string {
     out.push(`${hasTask ? "*" : "-"} ${shorten(line)}`);
   }
   return out.join("\n");
-}
-
-/** The note's title, else the first line of what it says, for back layers and pinned previews. */
-export function noteTitle(note: Note, fallback: string): string {
-  const title = note.title.trim();
-  if (title) return title.slice(0, 100);
-  const line = plainPreview(note.text)
-    .split(/\r?\n/)
-    .map((part) => part.trim())
-    .find((part) => part.length > 0);
-  return (line || fallback).slice(0, 100);
 }
 
 /** When a note was changed, written the way this device's day reads it. */

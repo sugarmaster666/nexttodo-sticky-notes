@@ -1,4 +1,4 @@
-// Functional checks of the built page and panel against the mock `nt`, driven through Chrome DevTools Protocol.
+// Functional checks of the built page against the mock `nt`, driven through Chrome DevTools Protocol.
 // Run after `npm run build && node preview/build.mjs`: node preview/test.mjs
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -680,28 +680,6 @@ try {
     })()`),
     "checkbox items and bullet items render as two lists in the card",
   );
-
-  /* ---------------------------------------------------------------- panel */
-  await browser.navigate(`${server.url}/preview/panel.html?seed=1&place=panel&lang=zh`);
-  await browser.waitFor("!document.querySelector('#pinned').hidden");
-  assert((await browser.evaluate("document.querySelector('#pinned-list .pinned-text').textContent")) === "每日十分钟", "panel shows pinned note titles");
-  const before = (await keys()).length;
-  await setValue("#text", "面板里记的一条");
-  await clickText("#chips .chip", "工作");
-  await click("#save");
-  await browser.waitFor(`window.__mock.storage.keys().length > ${before}`);
-  const panelNote = await browser.evaluate(`(() => {
-    for (const key of window.__mock.storage.keys().filter((key) => key.startsWith("note:"))) {
-      const value = window.__mock.storage.get(key);
-      if (value.text === "面板里记的一条") return value;
-    }
-    return null;
-  })()`);
-  assert(panelNote !== null, "panel quick note is saved");
-  assert(panelNote.tag === "t4", "panel quick note keeps the selected tag");
-  assert(panelNote.title === "", "panel quick note has an empty title");
-  assert(panelNote.kind === "text", "panel quick note is a free note");
-  assert((await browser.evaluate("document.querySelector('#text').value")) === "", "panel clears after saving");
 
   const errors = browser.errors.filter((line) => !line.includes("favicon"));
   assert(errors.length === 0, `no console or runtime errors${errors.length ? `: ${errors.join(" | ")}` : ""}`);
