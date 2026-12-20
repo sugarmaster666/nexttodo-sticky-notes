@@ -189,7 +189,7 @@ try {
   await browser.wait(400);
   note = await get(noteKey);
   assert(note.tag === tagKey.slice(4), "tag is set on the note");
-  assert((await browser.evaluate("document.querySelector('#note-paper').dataset.color")) === "green", "the note paper takes the tag colour");
+  assert(await browser.evaluate("!document.querySelector('#note-paper').hasAttribute('data-color')"), "the note paper keeps the theme background instead of the tag colour");
 
   // Android back from view mode closes the note.
   await browser.evaluate("window.__mock.back()");
@@ -197,6 +197,7 @@ try {
   assert((await count(".note-card")) === 1, "note card shows after the note view closes");
   assert(await browser.evaluate("document.querySelector('.note-card').textContent.includes('测试标题')"), "card shows the title");
   assert(Number(await browser.evaluate("getComputedStyle(document.querySelector('.note-title')).fontWeight")) >= 600, "card title is bold");
+  assert(await browser.evaluate("getComputedStyle(document.querySelector('.note-title')).flexShrink === '0'"), "card titles are never shrunk by the preview");
   assert(await browser.evaluate("document.querySelector('.note-card .pin-mark').textContent === '置顶'"), "card shows the pinned mark");
   assert(await browser.evaluate("document.querySelector('.note-card .note-foot .note-tag') !== null"), "card tag sits in the footer row");
   assert(await browser.evaluate("getComputedStyle(document.querySelector('.note-card')).height === '156px'"), "cards have a fixed height");
@@ -271,6 +272,7 @@ try {
   await click(".note-card");
   await browser.waitFor(`document.querySelector('#app').dataset.view === "note-view"`);
   assert((await count("#entries-view .entry")) === 2, "existing note opens as separate entries");
+  assert(await browser.evaluate("getComputedStyle(document.querySelector('#entries-view .entry')).alignItems === 'center'"), "entry rows centre their text vertically");
   await click("#more-btn");
   await browser.waitFor("!document.querySelector('#overlay').hidden");
   await clickText(".menu-row", "归档");
@@ -354,7 +356,7 @@ try {
   await browser.evaluate(`[...document.querySelectorAll('.note-card')].find((el) => el.textContent.includes('测试标题')).click()`);
   await browser.waitFor(`document.querySelector('#app').dataset.view === "note-view"`);
   assert(await browser.evaluate("document.querySelector('#tag-picker .chip.on').textContent.includes('未分类')"), "deleted tag shows the note as untagged");
-  assert(await browser.evaluate("!document.querySelector('#note-paper').dataset.color"), "the note paper loses the tint when the tag is gone");
+  assert(await browser.evaluate("!document.querySelector('#note-paper').hasAttribute('data-color')"), "the note paper stays on the theme background when the tag is gone");
   await browser.evaluate("window.__mock.back()");
   await browser.waitFor(`document.querySelector('#app').dataset.view === "list"`);
 

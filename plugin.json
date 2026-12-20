@@ -5,7 +5,7 @@
     "en": "Jot down quick thoughts, color them by tag, with Markdown, search and pinning"
   },
   "author": { "name": "sugarmaster666" },
-  "version": "1.2.3",
+  "version": "1.2.4",
   "api": "1.2",
   "categories": ["tool"],
   "icon": "icon.svg",

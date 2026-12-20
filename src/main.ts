@@ -47,7 +47,6 @@ const ui = {
   grid: $("#grid"),
   empty: $("#empty"),
   editorView: $("#editor-view"),
-  notePaper: $("#note-paper"),
   tagPicker: $("#tag-picker"),
   noteMeta: $("#note-meta"),
   metaLeft: $("#meta-left"),
@@ -417,9 +416,6 @@ function renderNote(): void {
   if (!note) return;
   const readOnly = note.deleted !== null;
   const editing = noteMode === "edit" && !readOnly;
-  const tag = tagOf(note.tag);
-  if (tag) ui.notePaper.dataset.color = tag.color;
-  else delete ui.notePaper.dataset.color;
   ui.titleInput.readOnly = readOnly;
   ui.tagPicker.hidden = readOnly || editing;
   if (!readOnly && !editing) {
