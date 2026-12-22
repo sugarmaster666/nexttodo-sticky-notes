@@ -110,6 +110,7 @@ html[data-chrome="1"] body {
   flex-direction: column;
   height: 100vh;
   height: 100dvh;
+  background: var(--nt-surface);
 }
 
 html[data-chrome="1"] #app {

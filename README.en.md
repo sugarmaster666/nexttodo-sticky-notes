@@ -1,12 +1,14 @@
 # Sticky Notes
 
-Jot down quick thoughts that aren't tasks: a plain-text note wall, coloured by tag, with search, pinning and archiving. Everything you write syncs with your own account.
+Jot down quick thoughts that aren't tasks: a plain-text note wall, coloured by tag, with search, pinning and archiving, and a home-screen shortcut widget. Everything you write syncs with your own account.
 
 Unlike tasks, a note has no due date or done state and never shows up in Next or the calendar. It just catches what flashes through your head.
 
 ## How to use
 
 - In NextTodo, open Settings → Plugins → Add plugin and enter `sugarmaster666/nexttodo-sticky-notes`; or download `plugin.zip` from a Release and install it from a file. Once installed, "Notes" appears in the desktop sidebar and before "Settings" in the phone's bottom bar.
+- Home-screen widget: on your phone, long-press an empty spot on the home screen (on HarmonyOS you can also long-press the NextTodo icon) → Widgets/Cards → NextTodo → **Plugin card**, then choose "Sticky Notes · Notes". There is one 2×2 card: titled “Notes”, it lists recent note titles (about 5 on 2×2) with a dot in each note's tag colour. Tap it to open Notes. It updates as notes are saved.
+- The widget itself cannot hold buttons or take typing — that is a limit of NextTodo's “Plugin card” widget. It is only a shortcut into Notes. To add a note, tap **+** at the bottom right once Notes is open.
 - Tap **+** at the bottom right to create a note; what you type is saved automatically. An empty note is not kept when you go back.
 - The top of a note has an optional title field. Without a title, the first line of the body is used as the card's title; with one, the card shows both the title and a preview of the body. A note with only a title and no body is saved too.
 - Opening a note shows its title and then its items one by one, separated by thin lines, like a ColorNote text note, on NextTodo's default paper background. The **…** at the end of each item edits, copies or deletes that item. Tap the pencil at the top right to edit: each item has a drag handle on the left, its text in the middle and a delete button on the right; "Add item" at the top adds one, and the check at the top right finishes editing. Tapping the pencil does not raise the keyboard by itself; tap an item to start typing. While editing, the tag row, time line and footer are hidden to leave room for the items.
@@ -22,13 +24,8 @@ Unlike tasks, a note has no due date or done state and never shows up in Next or
 - While the keyboard is open on a note page (entry and free notes alike), the bottom format toolbar still comes up with the keyboard, but it is now a shorter row (38px buttons) to take as little room as possible. The **+** button hides while searching the list.
 - The undo button at the bottom of the editor (a left-turning arrow) undoes both toolbar changes and typing; it turns grey when there is nothing left to undo.
 - Notes and tags live in the plugin's own synced data: phones and computers signed in to the same NextTodo account see the same notes once they install the same plugin. In local mode they stay on this device only.
-
-## Data and limits
-
-- Notes are plain text; images and attachments are not supported.
-- Note bodies are Markdown source; cards in the note wall render a Markdown preview (the first few items). Plain items of entry notes get a bullet in the card preview (items that already have an ordered list, unordered list or checkbox keep their own marker); when a note mixes checkboxes or an ordered list with plain items, the plain items go into their own list so the checklist style cannot hide their bullets. Free notes get no bullets, so the two kinds are easy to tell apart in the wall.
-- All of the plugin's data together can be at most 1 MB (check **… → Storage used**), and one note can be at most 100,000 characters.
-- Writes are limited to 60 a minute; autosave is debounced. Importing many notes may stop with "Some notes were left" — wait a minute and import again; notes already imported are not duplicated.
+- Notes are plain text; images and attachments are not supported. Bodies are Markdown source, and cards in the note wall render a Markdown preview (the first few items). Plain items of entry notes get a bullet in the card preview (items that already have an ordered list, unordered list or checkbox keep their own marker); when a note mixes checkboxes or an ordered list with plain items, the plain items go into their own list so the checklist style cannot hide their bullets. Free notes get no bullets, so the two kinds are easy to tell apart in the wall.
+- All of the plugin's data together can be at most 1 MB (check **… → Storage used**), and one note can be at most 100,000 characters. Writes are limited to 60 a minute and autosave is debounced; importing many notes may stop with "Some notes were left" — wait a minute and import again; notes already imported are not duplicated.
 
 ## Permissions
 

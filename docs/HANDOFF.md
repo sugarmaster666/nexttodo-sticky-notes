@@ -7,11 +7,12 @@
 - 位置：`D:\dph_workspace\NextToDo插件开发\stickynote`
 - 仓库：https://github.com/sugarmaster666/nexttodo-sticky-notes
 - 插件名：**便签 / Sticky Notes**，作者 `sugarmaster666`
-- **当前最新 Release：v1.6.0**（`v1.6.0` tag 已在远端）
+- **当前最新 Release：v1.7.0**（`v1.7.0` tag 已在远端）
+- v1.7.0 新增：手机小组件（NextTodo“插件卡片”），做成一张 2×2 便签快捷入口卡片；修复按颜色排序的顺序
 - 社区插件列表：已加入，PR https://github.com/JunieXD/nexttodo-plugins/pull/47 已自动合并；列表文件为 `plugins/sugarmaster666/nexttodo-sticky-notes.json`
 - 插件只使用自己的 `nt.storage`，权限为空，不读取/修改 NextTodo 的事项和文件夹
 - **“接下来”页面的随手记面板已在 v1.6.0 删除**（用户认为与 NextTodo 原 UI 冲突）。`plugin.json` 现在只有 `pages`，没有 `panels`
-- 当前源码和 `main` 干净；本地预览与检查脚本见第 5 节
+- 当前 `main` 干净；预览与检查脚本见第 5 节
 
 参考仓库（同级 `_ref`）：
 
@@ -70,6 +71,16 @@
 - `loadAll()` 会把旧数据里归一化后同名的标签合并（保留最早的一个），便签引用自动指向保留的标签；`mergeImport()` 导入时也按名称映射，避免导入产生重名
 - 已知小遗留：被合并的重复标签 key 仍在 storage 里；若以后删除/重命名保留的标签，隐藏的旧 key 可能在下次加载时“复活”，后续可考虑在做标签编辑时清理同名的隐藏标签
 
+### 手机小组件
+
+- 平台只提供 NextTodo 的 **“插件卡片”** 小组件：插件用 `nt.cards.set` 发布卡片，手机桌面的“插件卡片”显示其中一张；卡片本身不能放按钮或输入，点按整张卡片会打开发布插件的第一个页面。
+- `plugin.json` 只有原来一个页面 **“便签”**（`notes`），没有额外页面；小组件只是这个页面的快捷入口，点按打开便签页，不自动弹键盘。
+- 只发布一张卡片（内部名仍叫 `quick`，发布时顺带把旧的 `recent` 卡片设为 `null` 清掉）：标题“便签”，不设大字 `value`（避免多出“随手”“3 条”之类的文字，也避免 `value` 把标题顶到下面），下面列最近最多 5 条便签标题，每条前有标签颜色圆点（无标签用 `•`），标题按显示宽度截断；正好填满 NextTodo 的 2×2 卡片约 5 行，也不让第 5 行再被组件额外加一个省略号。没有便签时写“还没有便签”。
+- 卡片内容在便签页 `render()` 后同步（`scheduleWidgetCards`），但编辑便签时不更新卡片，避免自动保存把每分钟 60 次写入额度耗在卡片上；关闭编辑器后更新。
+- 旧版 NextTodo 没有 `nt.cards` 时安全跳过，不报错；`plugin.json` 的 `api` 仍保持 1.2，以兼容旧版安装。
+- 便签页恢复原来的新建流程（右下角 `+`），不再有顶部快速输入栏。
+- 本地预览的“小组件”模式在 `preview/widget.html`，读取 mock 发布的 `card:quick`，只显示一张 2×2 便签卡片；点卡片模拟打开便签页。
+
 ### 编辑、撤销、键盘
 
 - 撤销按钮（向左转的箭头）可撤销工具栏操作和打字输入；连续打字约 900ms 合并为一步；视图里勾选复选框也进撤销栈
@@ -89,18 +100,20 @@
 
 | 文件 | 内容 |
 |---|---|
-| `plugin.json` | 名称/描述/版本/API 1.2；只有 `pages`，无权限、无 panels |
+| `plugin.json` | 名称/描述/版本/API 1.2；只有 `pages`（“便签”），无权限、无 panels |
 | `index.html` | 页面骨架：`#bar`（搜索/选择栏/排序/标签/更多等）、`#list-view`（chips、grid、empty、选择操作栏）、`#editor-view`（tag-picker、meta、note-paper、entries、format-bar、editor-foot）、`#fab`、`#overlay` 弹层 |
 | `src/main.ts` | 主逻辑：渲染、编辑、撤销、标签、多选、拖拽、弹层、导入导出、键盘/视口监听 |
 | `src/notes.ts` | 数据模型与存储：`Note`/`Tag`、`loadAll`/`saveNote`/`saveTag`、导入解析、`previewMarkdown`、`tagNameKey` 等 |
+| `src/widgets.ts` | 根据便签生成一张“便签”快捷入口插件卡片，按显示宽度截断标题 |
 | `src/i18n.ts` | 中英文文案（`Strings` 类型保证两边键一致） |
 | `src/style.css` | 主页面样式，只用 `--nt-*` 变量，无固定颜色/圆角 |
 | `preview/build.mjs` | 从 `dist/plugin/index.html` 生成 `preview/page.html`，注入 mock CSS/组件/nt |
 | `preview/mock.js` | mock `nt`（storage、ui、files、format.markdown 等）和示例数据 |
 | `preview/components.js` | mock `nt-button`、`nt-icon`、`nt-empty`、`nt-markdown` 等 |
 | `preview/serve.mjs` | 本地预览 HTTP 服务（默认 127.0.0.1:5173） |
-| `preview/test.mjs` | headless Chrome 功能测试（当前 138 项） |
+| `preview/test.mjs` | headless Chrome 功能测试（当前 147 项，含卡片发布、颜色排序和小组件预览） |
 | `preview/shots.mjs` | 生成根目录 5 张打包截图 + `preview/out/` 布局/主题截图 |
+| `preview/widget.html` | 模拟手机桌面“插件卡片”小组件的预览页，读取 mock 发布的卡片 |
 | `preview/cdp.mjs` | 启动 Chrome/Edge CDP 与本地服务器 |
 | `README.md` / `README.en.md` | 用户说明；发布前必须保持中英文结构和“怎么用/权限”等章节 |
 
@@ -128,6 +141,7 @@ npm run dev         # NextTodo 开发者模式服务，http://127.0.0.1:5174/
 ```
 
 - **模拟页面（普通浏览器即可，手机外框）**：打开 http://127.0.0.1:5173/ ，默认显示 390×844 的手机外框，可在顶部切换列表/查看/编辑/标签、深色/浅色和中文/英文；内部是 `preview/page.html?demo=1&lang=zh`，用示例数据；它是 mock，不是真实账号数据。原始的模拟页地址是 `http://127.0.0.1:5173/preview/page.html?demo=1&lang=zh`
+- **小组件预览**：手机外框顶部点“小组件”，显示一张 2×2“便签”卡片（左上角“便签”+ 约 5 行带标签颜色圆点的标题）的模拟桌面；点卡片会模拟从桌面打开便签页。
 - **手机布局与触摸模拟**：`npm run preview` 的手机外框只模拟宽高；需要触摸拖动/长按多选时，用电脑浏览器的设备触摸模拟，或直接看 `preview/test.mjs`（它用 headless Chrome 390×844 + 真实触摸事件驱动）和 `preview/shots.mjs`（2x 手机截图）。电脑端 NextTodo 开发者模式主要是真实宿主/数据验证，不能替代真机 Android 软键盘和性能验证；涉及键盘、拖动、长按手势的改动，最终仍建议真机确认
 - **真实 NextTodo 预览**：电脑端 NextTodo 设置 → 插件 → 先“从文件安装”一次 `dist/plugin.zip`，再在设置 → 插件底部打开**开发者模式**；`npm run dev` 在 5174 上自动重编译，改代码后页面自动刷新，无需推送
 - 改了 `plugin.json` 后，开发者模式/手机需要重新 build 并安装；普通代码改动不需要
@@ -139,7 +153,7 @@ npm run dev         # NextTodo 开发者模式服务，http://127.0.0.1:5174/
 ```powershell
 npm run build
 node preview/build.mjs
-node preview/test.mjs        # 当前 138 项
+node preview/test.mjs        # 当前 147 项
 npm run check -- --strict
 node preview/shots.mjs       # 重新生成根目录 5 张截图和 preview/out
 ```
@@ -169,11 +183,17 @@ node preview/shots.mjs       # 重新生成根目录 5 张截图和 preview/out
 - 标签列表不要再被 flex 压扁；`.tag-list { flex: none; }`、`.sheet-body { min-height: 0; }`
 - “接下来”面板已移除，不要擅自加回面板；用户明确觉得和原 UI 冲突
 - 本次没有接入图片/附件；平台限制每个插件 1 MB，用户问过，这是平台上限，插件无法提高
+- 手机小组件用 NextTodo 的“插件卡片”，不要试图在插件里画原生桌面小组件；卡片不能直接输入，点按只能打开发布插件的第一个页面
+- 一个卡片只有一个点击动作，无法同时做“查看”和“记一笔”两个入口；用户最终决定把小组件做成纯快捷入口：2×2、左上角小标题“便签”+ 5 行带标签颜色圆点的最近标题、不写引导语、不加顶部快速输入栏，点卡片打开便签页。“便签”不要用 `value` 大字：卡片标题位必填且在小字之上，用 `value` 会把标题顶到下面且无法真正置顶；保持小标题在左上角最接近原生“接下来”
+- 按颜色排序的颜色顺序必须与 NextTodo 文件夹颜色调色板一致：`red, orange, amber, yellow, lime, green, teal, cyan, blue, indigo, purple, pink, brown, gray`；此前 `COLORS` 顺序错乱导致按颜色排序不对，现已修复，无标签仍排最后
+- 编辑便签时不更新插件卡片，避免自动保存和卡片同步一起耗掉每分钟 60 次写入额度
 - 用户偏好：中文回复；手机优先；喜欢 ColorNote 的条目/卡片感；不喜欢多余文字（如“修改”标签、重复标题、多余标签行）和拥挤的 chrome；直接做合理设计再说明，不要反复请示细枝末节
 
 ## 7. 已知限制/可留意
 
 - 模拟预览是示例数据；真实 NextTodo 预览需要在电脑端 NextTodo 安装插件并开开发者模式（见第 5 节）
+- 小组件需要较新的 NextTodo（支持 `nt.cards` / 接口 1.5 的“插件卡片”）；旧版上插件照常使用，只是不发布卡片。卡片的排版由 NextTodo 决定（标题、大字、说明、可选进度），2×2 时内容会按尺寸截断
+- 小组件卡片不能直接输入或放按钮，点按只打开发布插件的第一个页面；这是 NextTodo 插件卡片的能力边界
 - `npm run preview` 是“构建后静态服务”，改代码后需要重新构建并刷新；想要自动刷新用 `npm run dev` + NextTodo 开发者模式
 - 旧数据同名标签合并在内存完成，隐藏的重复 key 未删除（见标签节）
 - 工具栏按钮按用户要求压缩到 38px 高，低于一般 44px 触控建议；这是用户反复要求的视觉取舍，不要擅自改大，除非用户提出

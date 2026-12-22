@@ -72,7 +72,8 @@
   };
 
   if (params.get("fresh") === "1") raw.clear();
-  if (params.get("seed") === "1" || (params.get("demo") === "1" && raw.keys().length === 0)) seedDemo();
+  const hasNotesOrTags = raw.keys().some((key) => key.startsWith("note:") || key.startsWith("tag:"));
+  if (params.get("seed") === "1" || (params.get("demo") === "1" && !hasNotesOrTags)) seedDemo();
 
   const language = params.get("lang") === "en" ? "en" : "zh";
   const dark = params.get("dark") === "1";
@@ -288,6 +289,21 @@
     },
     id() {
       return crypto.randomUUID();
+    },
+    cards: {
+      async set(nameOrCards, maybe) {
+        const cards = typeof nameOrCards === "string" ? { [nameOrCards]: maybe } : nameOrCards;
+        for (const [name, card] of Object.entries(cards)) {
+          if (card == null) raw.remove("card:" + name);
+          else raw.set("card:" + name, JSON.parse(JSON.stringify(card)));
+        }
+      },
+      async list() {
+        return raw
+          .keys()
+          .filter((key) => key.startsWith("card:"))
+          .map((key) => ({ name: key.slice(5), card: raw.get(key) }));
+      },
     },
     storage: {
       async get(key) {

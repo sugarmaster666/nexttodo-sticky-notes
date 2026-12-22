@@ -69,6 +69,8 @@ try {
   await shot("phone-note.png", "/preview/page.html?demo=1&lang=zh&open=note&chrome=1", { ready: `document.querySelector('#app').dataset.view === "note-view"` });
   await shot("phone-note-dark.png", "/preview/page.html?demo=1&lang=zh&dark=1&open=note&chrome=1", { ready: `document.querySelector('#app').dataset.view === "note-view"` });
   await shot("phone-editor-dark.png", "/preview/page.html?demo=1&lang=zh&dark=1&open=editor&chrome=1", { ready: `document.querySelector('#app').dataset.view === "note-edit"` });
+  await shot("widget-preview.png", "/preview/widget.html?lang=zh");
+  await shot("widget-preview-dark.png", "/preview/widget.html?lang=zh&dark=1");
   await shot("wide-light.png", "/preview/page.html?demo=1&lang=zh&wide=1", { width: 1100, height: 760, scale: 1, mobile: false, ready: `document.querySelectorAll('.note-card').length > 0` });
 } finally {
   await browser.close();

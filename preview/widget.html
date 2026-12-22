@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="zh">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>便签 · 桌面小组件预览</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --bg: #e8edf4;
+        --surface: #ffffff;
+        --text: #1b1f24;
+        --muted: #5f6773;
+        --outline: rgba(0, 0, 0, 0.08);
+        --shadow: 0 12px 32px rgba(0, 0, 0, 0.14);
+        --accent: #2f6f4e;
+      }
+
+      [data-dark="1"] {
+        color-scheme: dark;
+        --bg: #11151b;
+        --surface: #1c222b;
+        --text: #f1f4f8;
+        --muted: #a7b0bd;
+        --outline: rgba(255, 255, 255, 0.1);
+        --shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+        --accent: #7cc4a0;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+        background:
+          radial-gradient(circle at 15% 10%, rgba(124, 196, 160, 0.22), transparent 38%),
+          radial-gradient(circle at 90% 80%, rgba(120, 160, 220, 0.18), transparent 42%),
+          var(--bg);
+        color: var(--text);
+        font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      }
+
+      .status {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 14px 20px 2px;
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--text);
+        opacity: 0.78;
+      }
+
+      .home {
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+        padding: 14px 16px 28px;
+      }
+
+      .heading {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+
+      .heading h1 {
+        margin: 0;
+        font-size: 22px;
+        line-height: 1.2;
+      }
+
+      .heading p {
+        margin: 0;
+        color: var(--muted);
+        font-size: 12px;
+        line-height: 1.5;
+      }
+
+      .label {
+        margin: 0 4px 6px;
+        color: var(--muted);
+        font-size: 12px;
+        font-weight: 600;
+      }
+
+      .widget {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
+        min-height: 158px;
+        padding: 14px;
+        border: 1px solid var(--outline);
+        border-radius: 24px;
+        background: var(--surface);
+        box-shadow: var(--shadow);
+        color: var(--text);
+        text-align: left;
+        cursor: pointer;
+        overflow: hidden;
+        transition: transform 0.12s ease;
+      }
+
+      .widget.small {
+        width: min(180px, 100%);
+      }
+
+      .widget:active {
+        transform: scale(0.985);
+      }
+
+      .widget-title {
+        font-size: 12px;
+        color: var(--muted);
+        line-height: 1.2;
+      }
+
+      .widget-text {
+        display: -webkit-box;
+        margin-top: 8px;
+        overflow: hidden;
+        font-size: 13px;
+        line-height: 1.4;
+        white-space: pre-line;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 5;
+      }
+
+      .widget-hint {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 10px 12px;
+        border: 1px dashed var(--outline);
+        border-radius: 14px;
+        color: var(--muted);
+        font-size: 12px;
+        line-height: 1.45;
+      }
+
+      .widget-hint strong {
+        color: var(--accent);
+      }
+    </style>
+  </head>
+  <body>
+    <div class="status">
+      <span id="clock">9:41</span>
+      <span>5G · 82%</span>
+    </div>
+    <main class="home">
+      <div class="heading">
+        <h1 id="heading"></h1>
+        <p id="sub"></p>
+      </div>
+      <div>
+        <p class="label" id="quick-label"></p>
+        <button class="widget small" id="quick-card" type="button">
+          <span class="widget-title" id="quick-title"></span>
+          <span class="widget-text" id="quick-text"></span>
+        </button>
+      </div>
+      <div class="widget-hint" id="hint"></div>
+    </main>
+    <script>
+      const params = new URLSearchParams(location.search);
+      const lang = params.get("lang") === "en" ? "en" : "zh";
+      const dark = params.get("dark") === "1";
+      document.documentElement.lang = lang;
+      document.documentElement.dataset.dark = dark ? "1" : "0";
+
+      const text = {
+        zh: {
+          heading: "桌面小组件",
+          sub: "一张 2×2 卡片：标题“便签”在左上角，下面约 5 行最近便签标题（圆点跟标签颜色），点按打开便签页。",
+          quickLabel: "便签 · 2×2",
+          hint: "点按卡片 → 打开便签页。",
+        },
+        en: {
+          heading: "Home screen widget",
+          sub: "A 2×2 card: “Notes” at the top-left with about 5 recent note titles below (dots follow tag colours). Tap to open Notes.",
+          quickLabel: "Notes · 2×2",
+          hint: "Tap the card → open Notes.",
+        },
+      }[lang];
+
+      document.querySelector("#heading").textContent = text.heading;
+      document.querySelector("#sub").textContent = text.sub;
+      document.querySelector("#quick-label").textContent = text.quickLabel;
+      document.querySelector("#hint").innerHTML = `<strong>→</strong><span>${text.hint}</span>`;
+
+      const prefix = "sticky-preview:";
+      const read = (key) => {
+        try {
+          const value = localStorage.getItem(prefix + key);
+          return value == null ? null : JSON.parse(value);
+        } catch {
+          return null;
+        }
+      };
+      const fallback = {
+        quick: {
+          title: lang === "zh" ? "便签" : "Notes",
+          text: lang === "zh"
+            ? "🟣 每日十分钟\n🟢 阳台的薄荷\n🔵 周会问题\n🟠 牛奶鸡蛋\n🟣 如果不知道…"
+            : "🟣 Daily ten\n🟢 Balcony mint\n🔵 Meeting questions\n🟠 Milk and eggs\n🟣 If you don't know…",
+        },
+      };
+      const quick = read("card:quick") ?? fallback.quick;
+
+      const fill = (name, card) => {
+        document.querySelector(`#${name}-title`).textContent = card.title;
+        document.querySelector(`#${name}-text`).textContent = card.text;
+      };
+      fill("quick", quick);
+
+      const openQuick = () => {
+        const next = new URLSearchParams({ demo: "1", lang, chrome: "1" });
+        if (dark) next.set("dark", "1");
+        location.href = `/preview/page.html?${next.toString()}`;
+      };
+      document.querySelector("#quick-card").addEventListener("click", openQuick);
+    </script>
+  </body>
+</html>

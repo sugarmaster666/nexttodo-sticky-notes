@@ -26,6 +26,7 @@ import {
   type Tag,
 } from "./notes";
 import { colorName, dict, fmt, langOf, type Lang, type Strings } from "./i18n";
+import { buildWidgetCard } from "./widgets";
 
 const $ = <T extends Element = HTMLElement>(selector: string): T => {
   const found = document.querySelector<T>(selector);
@@ -123,6 +124,10 @@ let retryTimer: number | undefined;
 let lastWriteAt = 0;
 let reloadToken = 0;
 const savedOnce = new Set<string>();
+let cardTimer: number | undefined;
+let cardBusy = false;
+let cardPending = false;
+let lastCardSignature = "";
 
 let editorDrop: (() => void) | null = null;
 let editLayerDrop: (() => void) | null = null;
@@ -164,6 +169,44 @@ function errorMessage(error: unknown): string {
 function isFull(error: unknown): boolean {
   const message = errorMessage(error).toLowerCase();
   return message.includes("1 mb") || message.includes("storage") || message.includes("quota") || message.includes("full") || message.includes("存储") || message.includes("空间已满");
+}
+
+function scheduleWidgetCards(): void {
+  const cards = (nt as { cards?: typeof nt.cards }).cards;
+  if (!cards) return;
+  if (cardTimer !== undefined) clearTimeout(cardTimer);
+  cardTimer = window.setTimeout(() => {
+    cardTimer = undefined;
+    void syncWidgetCards();
+  }, 350);
+}
+
+async function syncWidgetCards(): Promise<void> {
+  const cards = (nt as { cards?: typeof nt.cards }).cards;
+  if (!cards) return;
+  if (cardBusy) {
+    cardPending = true;
+    return;
+  }
+  const wanted = { quick: buildWidgetCard(notes, tags, S), recent: null };
+  const signature = JSON.stringify(wanted);
+  if (signature === lastCardSignature) return;
+  cardBusy = true;
+  try {
+    await cards.set(wanted);
+    lastCardSignature = signature;
+  } catch (error) {
+    // Widget cards are a convenience: never interrupt writing for them.
+    if (errorCode(error) === "too_fast") {
+      window.setTimeout(() => void syncWidgetCards(), 5000);
+    }
+  } finally {
+    cardBusy = false;
+    if (cardPending) {
+      cardPending = false;
+      void syncWidgetCards();
+    }
+  }
 }
 
 function formatSize(bytes: number): string {
@@ -322,8 +365,8 @@ function compareNotes(a: Note, b: Note): number {
   if (sortMode === "color") {
     const colorA = tagOf(a.tag)?.color;
     const colorB = tagOf(b.tag)?.color;
-    const rankA = colorA ? COLORS.indexOf(colorA) : COLORS.length + 1;
-    const rankB = colorB ? COLORS.indexOf(colorB) : COLORS.length + 1;
+    const rankA = colorA ? COLORS.indexOf(colorA) : COLORS.length;
+    const rankB = colorB ? COLORS.indexOf(colorB) : COLORS.length;
     return rankA - rankB || b.updated - a.updated || b.created - a.created;
   }
   return b.updated - a.updated || b.created - a.created;
@@ -750,6 +793,8 @@ function render(): void {
     ui.editorView.hidden = true;
     ui.fab.hidden = view !== "list" || selecting;
   }
+  // While a note is being edited, its autosave should not spend the write budget on widget cards.
+  if (editingId === null) scheduleWidgetCards();
 }
 
 /* -------------------------------------------------------------- note editor */

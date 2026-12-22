@@ -646,7 +646,7 @@ try {
   await browser.evaluate("window.__mock.nextChoose = 'color'");
   await click("#sort-btn");
   await browser.wait(150);
-  assert(JSON.stringify(await titles()) === JSON.stringify(["中间创建中间修改", "最新创建但最旧修改", "最旧创建但最新修改", "未分类居中"]), "sorting by color works");
+  assert(JSON.stringify(await titles()) === JSON.stringify(["最旧创建但最新修改", "中间创建中间修改", "最新创建但最旧修改", "未分类居中"]), "sorting by color follows NextTodo's palette order");
   await click(".note-card");
   await browser.waitFor(`document.querySelector('#app').dataset.view === "note-view"`);
   assert(await browser.evaluate("document.querySelector('#meta-left').textContent === '' && document.querySelector('#meta-time').textContent.length > 0 && !document.querySelector('#meta-time').textContent.startsWith('修改 ')"), "the note top shows only the modified time without a label");
@@ -680,6 +680,45 @@ try {
     })()`),
     "checkbox items and bullet items render as two lists in the card",
   );
+
+  // The phone's plugin-card widget is a shortcut with recent note titles.
+  await browser.navigate(`${server.url}/preview/page.html?fresh=1&lang=zh`);
+  await browser.waitFor("!document.querySelector('#empty').hidden");
+  await browser.waitFor("Boolean(window.__mock.storage.get('card:quick'))");
+  const emptyCard = await get("card:quick");
+  assert(emptyCard.title === "便签" && emptyCard.value === undefined && emptyCard.text === "还没有便签", "the empty widget card says there are no notes");
+  await browser.evaluate(`(async () => {
+    const set = (key, value) => window.__mock.storage.set(key, value);
+    const note = (id, title, text, updated, tag = null) => ({ v: 1, id, kind: "entries", title, text, tag, created: 1, updated, pinned: false, archived: null, deleted: null });
+    await set("tag:work", { v: 1, id: "work", name: "工作", color: "green", created: 1 });
+    await set("note:a", note("a", "买牛奶", "买牛奶", 3));
+    await set("note:b", note("b", "", "写周报", 2, "work"));
+    await set("note:c", note("c", "第三条", "第三条内容", 1));
+    await set("note:d", note("d", "第四条", "第四条内容", 0));
+    return true;
+  })()`);
+  await browser.waitFor("window.__mock.storage.get('card:quick')?.text?.includes('买牛奶')");
+  const quickCard = await get("card:quick");
+  assert(quickCard.title === "便签" && quickCard.value === undefined, "the widget card is titled Notes with no extra words");
+  assert(quickCard.text.includes("• 买牛奶") && quickCard.text.includes("🟢 写周报") && quickCard.text.includes("• 第四条"), "the widget card lists up to five note titles with tag-colour dots");
+  assert((await get("card:recent")) === undefined, "only one widget card is published");
+
+  // The widget preview reads the published card and opens Notes.
+  await browser.navigate(`${server.url}/preview/widget.html?lang=zh`);
+  await browser.waitFor("document.querySelector('#quick-title').textContent === '便签'");
+  assert(await browser.evaluate("document.querySelector('#quick-value') === null"), "widget preview keeps the heading at the top-left with no extra value line");
+  assert((await browser.evaluate("document.querySelector('#quick-text').textContent")).includes("🟢 写周报"), "widget preview lists recent notes with tag-colour dots");
+  assert((await count("#recent-card")) === 0, "widget preview shows one card");
+  await click("#quick-card");
+  await browser.waitFor("location.pathname === '/preview/page.html'");
+  await browser.waitFor("document.querySelectorAll('.note-card').length === 4");
+  assert(await browser.evaluate("!document.querySelector('#quick-capture')"), "tapping the widget opens the normal Notes page with no quick capture bar");
+
+  // The cards follow the interface language.
+  await browser.evaluate(`window.__mock.setContext({ language: "en" })`);
+  await browser.waitFor("document.querySelector('#search').placeholder === 'Search notes'");
+  await browser.waitFor("window.__mock.storage.get('card:quick')?.title === 'Notes'");
+  assert((await get("card:quick")).value === undefined, "the widget card switches to English");
 
   const errors = browser.errors.filter((line) => !line.includes("favicon"));
   assert(errors.length === 0, `no console or runtime errors${errors.length ? `: ${errors.join(" | ")}` : ""}`);
