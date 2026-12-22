@@ -70,4 +70,9 @@ Permissions and errors
 
 ## Preview without NextTodo
 
-`npm run build && node preview/build.mjs` makes mock pages under `preview/` (they stub `nt` and NextTodo's components, and are not packaged). `node preview/test.mjs` runs the functional checks in headless Chrome; `node preview/shots.mjs` writes the packaged screenshots and theme/layout previews to `preview/out/`.
+`npm run preview` builds the mock page and serves it at `http://127.0.0.1:5173/` (the mock stubs `nt` and NextTodo's components, and is not packaged); after edits run `npm run build && node preview/build.mjs` and refresh the browser. `node preview/test.mjs` runs the functional checks in headless Chrome; `node preview/shots.mjs` writes the packaged screenshots and theme/layout previews to `preview/out/`.
+
+## Working loop
+
+- Check changes on the computer before pushing. Use `npm run preview` (mock UI in a browser) or `npm run dev` with Developer mode on in NextTodo (real app, live reload).
+- Batch changes locally and let the user look at the preview. Push to GitHub and publish a Release only when the user accepts the whole batch, not after every small edit.
