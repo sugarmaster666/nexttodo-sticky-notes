@@ -11,6 +11,7 @@ This repository is a NextTodo plugin. NextTodo is a to-do app built around what 
   - `node_modules/@nexttodo/plugin/types/api/types/`: tasks, folders and the other entities
   - `node_modules/@nexttodo/plugin/plugin.schema.json`: every field of `plugin.json`
 - Two complete plugins to learn from: https://github.com/JunieXD/nexttodo-pomodoro and https://github.com/JunieXD/nexttodo-habits.
+- Continuing work on this plugin: read `docs/HANDOFF.md` first for the current features, decisions and pitfalls; the plugin guide and this file still win when they disagree.
 
 ## Commands
 
@@ -70,7 +71,7 @@ Permissions and errors
 
 ## Preview without NextTodo
 
-`npm run preview` builds the mock page and serves it at `http://127.0.0.1:5173/` (the mock stubs `nt` and NextTodo's components, and is not packaged); after edits run `npm run build && node preview/build.mjs` and refresh the browser. `node preview/test.mjs` runs the functional checks in headless Chrome; `node preview/shots.mjs` writes the packaged screenshots and theme/layout previews to `preview/out/`.
+`npm run preview` builds the mock page and serves a 390×844 phone frame at `http://127.0.0.1:5173/` (the mock stubs `nt` and NextTodo's components, and is not packaged); the raw page is `/preview/page.html?demo=1&lang=zh`. After edits run `npm run build && node preview/build.mjs` and refresh the browser. `node preview/test.mjs` runs the functional checks in headless Chrome at a phone viewport with touch events; `node preview/shots.mjs` writes the packaged screenshots and theme/layout previews to `preview/out/`.
 
 ## Working loop
 

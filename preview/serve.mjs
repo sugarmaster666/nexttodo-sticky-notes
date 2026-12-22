@@ -32,7 +32,7 @@ const server = createServer((req, res) => {
   }
   const pathname = decodeURIComponent(new URL(req.url ?? "/", "http://localhost").pathname);
   if (pathname === "/" || pathname === "/page.html") {
-    res.writeHead(302, { Location: "/preview/page.html?demo=1&lang=zh" });
+    res.writeHead(302, { Location: "/preview/phone.html" });
     res.end();
     return;
   }
@@ -52,5 +52,6 @@ const server = createServer((req, res) => {
 });
 
 server.listen(port, "127.0.0.1", () => {
-  console.log(`本地预览：http://127.0.0.1:${port}/preview/page.html?demo=1&lang=zh`);
+  console.log(`本地预览（手机外框）：http://127.0.0.1:${port}/`);
+  console.log(`原始模拟页面：http://127.0.0.1:${port}/preview/page.html?demo=1&lang=zh`);
 });
