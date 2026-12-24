@@ -102,9 +102,8 @@
   flex: 1;
   align-items: center;
   justify-content: center;
-  gap: 6px;
   min-height: 0;
-  padding: 8px;
+  padding: 6px 4px;
   border-radius: var(--nt-radius-button, 10px);
   background: var(--nt-primary-container, var(--nt-surface-container));
   color: var(--nt-on-primary-container, var(--nt-primary));
@@ -114,21 +113,8 @@
   text-align: center;
 }
 
-.sn-go-plus {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  background: var(--nt-primary);
-  color: var(--nt-on-primary);
-  font-size: 16px;
-  font-weight: 500;
-  line-height: 1;
-}
-
-@container (max-width: 120px) {
+/* Two 32px type buttons plus the 12px title need about 98px; only a 1×1 card falls below this. */
+@container (max-width: 96px) {
   .sn-title {
     display: none;
   }

@@ -720,6 +720,7 @@ try {
   await browser.navigate(`${server.url}/preview/widget.html?lang=zh`);
   await browser.waitFor("document.querySelector('#quick-card')?.shadowRoot?.querySelector('.sn')");
   assert(await browser.evaluate("document.querySelector('#quick-value') === null"), "widget preview keeps the heading at the top-left with no extra value line");
+  assert(await browser.evaluate("getComputedStyle(document.querySelector('#quick-card').shadowRoot.querySelector('.sn-title')).display !== 'none'"), "the 2x2 card keeps its notes title beside the type buttons");
   assert((await browser.evaluate("document.querySelector('#quick-card').shadowRoot.querySelector('.sn-list').textContent")).includes("写周报"), "widget preview lists recent notes with tag-colour dots");
   assert(
     await browser.evaluate(
@@ -741,6 +742,7 @@ try {
   const armedCard = await get("card:quick");
   assert(armedCard.html.includes("sn-go") && armedCard.html.includes("sn-type on") && armedCard.text.includes("新建整篇便签"), "the free note button turns the list into a big new-free-note button");
   assert((await browser.evaluate("document.querySelector('#quick-card').shadowRoot.querySelectorAll('.sn-row').length")) === 0, "the armed card clears the recent note list");
+  assert(await browser.evaluate("(() => { const go = document.querySelector('#quick-card').shadowRoot.querySelector('.sn-go'); const r = document.createRange(); r.selectNodeContents(go); return r.getClientRects().length === 1; })()"), "the big new-note label stays on one line");
   assert(await browser.evaluate("JSON.parse(localStorage.getItem('sticky-preview-device:capture:armed')) === 'text'"), "the armed kind is stored on this device");
   await browser.evaluate("document.querySelector('#quick-card').shadowRoot.querySelector('[data-action=\"new:text\"]').click()");
   await browser.waitFor("!document.querySelector('#quick-card').shadowRoot.querySelector('.sn-go') && document.querySelector('#quick-card').shadowRoot.querySelectorAll('.sn-row').length > 0");

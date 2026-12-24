@@ -110,7 +110,7 @@ export function buildWidgetCard(notes: Note[], tags: Tag[], strings: WidgetStrin
     })
     .join("");
   const body = armed
-    ? `<div class="sn-go"><span class="sn-go-plus">+</span><span class="sn-go-text">${escapeHtml(goText)}</span></div>`
+    ? `<div class="sn-go">${escapeHtml(goText)}</div>`
     : rows
       ? rows
       : `<div class="sn-empty">${escapeHtml(strings.emptyNotes)}</div>`;
