@@ -7,7 +7,8 @@
 - 位置：`D:\dph_workspace\NextToDo插件开发\stickynote`
 - 仓库：https://github.com/sugarmaster666/nexttodo-sticky-notes
 - 插件名：**便签 / Sticky Notes**，作者 `sugarmaster666`
-- **当前最新 Release：v1.8.1**（`v1.8.1` tag 已在远端）
+- **当前最新 Release：v1.8.2**（`v1.8.2` tag 已在远端）
+- v1.8.2 修复：就绪大按钮不再用 `--nt-primary-container` 大色块（换主题会变成刺眼整块主色），改为 `--nt-surface-container` 中性底 + `--nt-outline-variant` 描边 + `--nt-primary` 文字；本地预览新增 `preview/theme.js` 和手机外框“主题”下拉（默认紫、翡翠绿、薄荷玻璃、海洋蓝、暖阳橙、粉紫，深浅色），用 `?theme=mint` 等查看。
 - v1.8.1 修复：真机 2×2 卡片内容宽约 115px，此前 `@container (max-width: 120px)` 会把“便签”标题隐藏；已改为 `max-width: 96px`（仅 1×1 隐藏）。大按钮去掉 + 圆圈，避免 2×2 下“新建条目便签/New free note”折行；本地预览按真机 2×2 用 144×166px + `container-type: inline-size`。
 - v1.8.0 新增：利用 NextTodo 1.7 的卡片 `html` 和卡片按钮，给 2×2 卡片右上角加“条目”“整篇”两个类型按钮；点类型按钮由后台把对应类型就绪，列表变成“新建条目便签/新建整篇便签”的大按钮，再点卡片（大按钮）直接进入对应编辑器（最少 2 次点击）；再点一次同一个类型按钮取消回列表。按钮不能直接打开 App 或输入界面。
 - v1.7.0 新增：手机小组件（NextTodo“插件卡片”），做成一张 2×2 便签快捷入口卡片；修复按颜色排序的顺序
@@ -81,6 +82,7 @@
 - 只发布一张卡片（内部名仍叫 `quick`，发布时顺带把旧的 `recent` 卡片设为 `null` 清掉）：标题“便签”，不设大字 `value`（避免多出“随手”“3 条”之类的文字，也避免 `value` 把标题顶到下面），左上角小标题，右上角 32×32 的 `+`（`data-action="new"`），下面列最近最多 5 条便签标题，每条前有标签颜色圆点（无标签用 `•`），标题按显示宽度截断。没有便签时写“还没有便签”。
 - 卡片 `html` 在 `src/widgets.ts` 生成，样式在 `cards.css`（只用 `--nt-*` 变量，不加载网络资源；“条目”/“整篇”按钮的 `aria-label` 分别是“新建条目便签/New entry note”“新建整篇便签/New free note”）。`title`/`text` 仍保留：读屏和旧版/画不了 `html` 时用 `text` 的 emoji 圆点回退。
 - **2×2 宽度**：真机 2×2 的卡片内容宽约 115px（卡片约 143dp 宽）；标题“便签”+两个 32px 类型按钮需要约 98px。`cards.css` 的 `@container (max-width: 96px)` 只在 1×1 隐藏标题；此前写成 120px 会把 2×2 的“便签”标题隐藏，已修复。本地预览按真机 2×2 用 144×166px 卡片并设置 `container-type: inline-size` 来模拟。
+- **主题适配**：就绪大按钮不要用 `--nt-primary-container` 大色块（换到其他主题会变成刺眼的整块主色）；现在用 `--nt-surface-container` 中性底 + `--nt-outline-variant` 1px 描边 + `--nt-primary` 文字，只有小的已选类型按钮使用主色实心。
 - 交互：
   - 点卡片非按钮区域：打开便签页（正常列表）；如果这台设备上有 `capture:armed` 类型标记，则直接打开对应类型的新建便签编辑器（`createNote(kind)`）。
   - 点“条目”或“整篇”：后台 `card.action` 收到 `{card:"quick", action:"new:entries"}` 或 `{card:"quick", action:"new:text"}`，把类型写入设备本地标记 `capture:armed`（`nt.device.storage`），并立即用 `nt.cards.set` 更新卡片：列表清空，整块内容变成一个“新建条目便签”/“新建整篇便签”的大按钮（`sn-go`），对应类型按钮高亮（`sn-type on`）。
@@ -124,9 +126,10 @@
 | `src/style.css` | 主页面样式，只用 `--nt-*` 变量，无固定颜色/圆角 |
 | `preview/build.mjs` | 从 `dist/plugin/index.html` 生成 `preview/page.html`，从 `dist/plugin/background.html` 生成 `preview/background.html`，注入 mock |
 | `preview/mock.js` | mock `nt`（storage、device.storage、ui、files、format.markdown 等）和示例数据；`emit` 会等待异步监听器 |
+| `preview/theme.js` | 预览主题预设（默认紫、翡翠绿、薄荷玻璃、海洋蓝、暖阳橙、粉紫，含浅/深色）；`?theme=mint&dark=1` 通过 `--nt-*` 设置变量，`phone.html` 的主题下拉也用这份 |
 | `preview/components.js` | mock `nt-button`、`nt-icon`、`nt-empty`、`nt-markdown` 等 |
 | `preview/serve.mjs` | 本地预览 HTTP 服务（默认 127.0.0.1:5173） |
-| `preview/test.mjs` | headless Chrome 功能测试（当前 170 项，含卡片发布、颜色排序、小组件类型按钮/就绪大按钮/取消切换/2×2 标题/`card.action`/`card.refresh` 预览） |
+| `preview/test.mjs` | headless Chrome 功能测试（当前 176 项，含卡片发布、颜色排序、小组件类型按钮/就绪大按钮/取消切换/2×2 标题/中性大按钮/主题切换/`card.action`/`card.refresh` 预览） |
 | `preview/shots.mjs` | 生成根目录 5 张打包截图 + `preview/out/` 布局/主题截图 |
 | `preview/widget.html` | 模拟手机桌面“插件卡片”小组件：shadow root + `cards.css` 画 `card:quick` 的 `html`；隐藏的 `preview/background.html` 跑真实后台，模拟 `card.action`/`card.refresh` |
 | `preview/cdp.mjs` | 启动 Chrome/Edge CDP 与本地服务器 |
@@ -158,6 +161,7 @@ npm run dev         # NextTodo 开发者模式服务，http://127.0.0.1:5174/
 
 - **模拟页面（普通浏览器即可，手机外框）**：打开 http://127.0.0.1:5173/ ，默认显示 390×844 的手机外框，可在顶部切换列表/查看/编辑/标签、深色/浅色和中文/英文；内部是 `preview/page.html?demo=1&lang=zh`，用示例数据；它是 mock，不是真实账号数据。原始的模拟页地址是 `http://127.0.0.1:5173/preview/page.html?demo=1&lang=zh`
 - **小组件预览**：手机外框顶部点“小组件”，显示一张 2×2“便签”卡片（左上角“便签”、右上角“条目”“整篇”两个类型按钮、约 5 行带标签颜色圆点的标题）的模拟桌面；点卡片会模拟从桌面打开便签页；点“条目”或“整篇”会通过真实后台把对应类型就绪，列表清空并变成“新建条目便签”/“新建整篇便签”的大按钮，再点这个大按钮（卡片本身）直接进入对应编辑器。预览页的“模拟过零点刷新（card.refresh）”和“清除速记就绪”用来验证 `card.refresh` 和恢复普通状态。
+- **主题预览**：手机外框顶部“主题”下拉可切换默认紫、翡翠绿、薄荷玻璃（对应截图里的亮薄荷主色容器主题）、海洋蓝、暖阳橙、粉紫；配合“深色”查看浅/深色。直接给 `page.html` 或 `widget.html` 加 `?theme=mint&dark=1` 也可。`preview/theme.js` 里的 `mint` 主题故意保留亮的 `--nt-primary-container: #a5efd0`，用来确认就绪大按钮不再使用它、而是中性 `--nt-surface-container`。
 - **手机布局与触摸模拟**：`npm run preview` 的手机外框只模拟宽高；需要触摸拖动/长按多选时，用电脑浏览器的设备触摸模拟，或直接看 `preview/test.mjs`（它用 headless Chrome 390×844 + 真实触摸事件驱动）和 `preview/shots.mjs`（2x 手机截图）。电脑端 NextTodo 开发者模式主要是真实宿主/数据验证，不能替代真机 Android 软键盘和性能验证；涉及键盘、拖动、长按手势的改动，最终仍建议真机确认
 - **真实 NextTodo 预览**：电脑端 NextTodo 设置 → 插件 → 先“从文件安装”一次 `dist/plugin.zip`，再在设置 → 插件底部打开**开发者模式**；`npm run dev` 在 5174 上自动重编译，改代码后页面自动刷新，无需推送
 - 改了 `plugin.json` 后，开发者模式/手机需要重新 build 并安装；普通代码改动不需要
@@ -169,7 +173,7 @@ npm run dev         # NextTodo 开发者模式服务，http://127.0.0.1:5174/
 ```powershell
 npm run build
 node preview/build.mjs
-node preview/test.mjs        # 当前 170 项
+node preview/test.mjs        # 当前 176 项
 npm run check -- --strict
 node preview/shots.mjs       # 重新生成根目录 5 张截图和 preview/out
 ```
@@ -206,6 +210,7 @@ node preview/shots.mjs       # 重新生成根目录 5 张截图和 preview/out
 - `plugin.json` 的 `api` 设为 `1.5`：`cards` 配置最低需要 1.5；官方指南说明只为按钮不用把 `api` 提到 1.7，旧版会退化（1.5 只画 `title/text`，1.6 画 `html` 但按钮不生效）。`card.action`/`card.refresh` 只在 1.7 触发，所以实际测试需要 NextTodo 1.7。
 - 卡片 `html` 最多 16KB（当前约 1-2KB）、`cards.css` 最多 8KB（当前约 2KB）；按钮至少 32×32，不能依赖动画或脚本，不能加载网络资源；样式只用 `--nt-*` 变量。
 - 2×2 卡片内容宽约 115px，不要用 120px 阈值隐藏标题（`@container (max-width: 96px)` 只照顾 1×1）；预览按 144×166px 模拟真机 2×2。
+- 就绪大按钮不要用 `--nt-primary-container`/主色实心大块；用中性 `--nt-surface-container` + `--nt-outline-variant` 描边 + `--nt-primary` 文字，换主题时才不会突兀。
 - 按颜色排序的颜色顺序必须与 NextTodo 文件夹颜色调色板一致：`red, orange, amber, yellow, lime, green, teal, cyan, blue, indigo, purple, pink, brown, gray`；此前 `COLORS` 顺序错乱导致按颜色排序不对，现已修复，无标签仍排最后
 - 编辑便签时不更新插件卡片，避免自动保存和卡片同步一起耗掉每分钟 60 次写入额度
 - 用户偏好：中文回复；手机优先；喜欢 ColorNote 的条目/卡片感；不喜欢多余文字（如“修改”标签、重复标题、多余标签行）和拥挤的 chrome；直接做合理设计再说明，不要反复请示细枝末节

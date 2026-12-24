@@ -36,7 +36,7 @@ const startNote = async (kind) => {
   await click("#fab");
   await browser.waitFor("!document.querySelector('#overlay').hidden");
   await clickText(".kind-option", kind);
-  await browser.waitFor(`document.querySelector('#app').dataset.view === "note-edit"`);
+  await browser.waitFor(`document.querySelector('#app')?.dataset.view === "note-edit"`);
 };
 const selectFirstTwo = async () => {
   for (let index = 0; index < 2; index += 1) {
@@ -52,7 +52,7 @@ const get = (key) =>
     `(() => { const value = localStorage.getItem("sticky-preview:" + ${JSON.stringify(key)}); return value == null ? undefined : JSON.parse(value); })()`,
   );
 const count = (selector) => browser.evaluate(`document.querySelectorAll(${JSON.stringify(selector)}).length`);
-const view = () => browser.evaluate("document.querySelector('#app').dataset.view");
+const view = () => browser.evaluate("document.querySelector('#app')?.dataset.view");
 const entryValues = () => browser.evaluate(`[...document.querySelectorAll('.entry-input')].map((el) => el.value)`);
 const setEntry = (index, value) =>
   browser.evaluate(`(() => {
@@ -145,7 +145,7 @@ try {
   assert((await count(".kind-option")) === 2, "New note asks which kind of note to make");
   assert(await browser.evaluate("[...document.querySelectorAll('.kind-option')].some((el) => el.textContent.includes('整篇便签'))"), "the choice includes a free note");
   await clickText(".kind-option", "条目便签");
-  await browser.waitFor(`document.querySelector('#app').dataset.view === "note-edit"`);
+  await browser.waitFor(`document.querySelector('#app')?.dataset.view === "note-edit"`);
   assert((await count(".entry-input")) === 1, "new note opens with one entry field");
   assert((await browser.evaluate("document.querySelector('#pin-label').textContent")) === "置顶", "pin button has a text label");
   await setValue("#title-input", "测试标题");
@@ -204,7 +204,7 @@ try {
 
   // View mode shows the entries separately; checkboxes can be ticked there.
   await click("#mode-btn");
-  await browser.waitFor(`document.querySelector('#app').dataset.view === "note-view"`);
+  await browser.waitFor(`document.querySelector('#app')?.dataset.view === "note-view"`);
   assert((await count("#entries-view .entry")) === 2, "the note view lists entries separately");
   assert(await browser.evaluate("window.__mock.layers.at(-1).title === null"), "the note view does not add a redundant title");
   await browser.waitFor("document.querySelectorAll('#entries-view nt-markdown')[0].shadowRoot.querySelector('.box') !== null");
@@ -231,7 +231,7 @@ try {
 
   // Android back from view mode closes the note.
   await browser.evaluate("window.__mock.back()");
-  await browser.waitFor(`document.querySelector('#app').dataset.view === "list"`);
+  await browser.waitFor(`document.querySelector('#app')?.dataset.view === "list"`);
   assert((await count(".note-card")) === 1, "note card shows after the note view closes");
   assert(await browser.evaluate("document.querySelector('.note-card').textContent.includes('测试标题')"), "card shows the title");
   assert(Number(await browser.evaluate("getComputedStyle(document.querySelector('.note-title')).fontWeight")) >= 600, "card title is bold");
@@ -250,32 +250,32 @@ try {
   await setValue("#title-input", "只有标题");
   await browser.waitFor("window.__mock.storage.keys().filter((key) => key.startsWith('note:')).some((key) => window.__mock.storage.get(key).title === '只有标题')", 6000);
   await click("#mode-btn");
-  await browser.waitFor(`document.querySelector('#app').dataset.view === "note-view"`);
+  await browser.waitFor(`document.querySelector('#app')?.dataset.view === "note-view"`);
   assert((await browser.evaluate("document.querySelector('#entries-view .entries-empty') !== null")), "a title-only note shows no items yet");
   await browser.evaluate("window.__mock.back()");
-  await browser.waitFor(`document.querySelector('#app').dataset.view === "list"`);
+  await browser.waitFor(`document.querySelector('#app')?.dataset.view === "list"`);
   assert((await count(".note-card")) === 2, "a title-only note is kept in the list");
   assert(await browser.evaluate("[...document.querySelectorAll('.note-card')].some((el) => el.textContent.includes('只有标题'))"), "the title-only card shows its title");
   await browser.evaluate(`[...document.querySelectorAll('.note-card')].find((el) => el.textContent.includes('只有标题')).click()`);
-  await browser.waitFor(`document.querySelector('#app').dataset.view === "note-view"`);
+  await browser.waitFor(`document.querySelector('#app')?.dataset.view === "note-view"`);
   assert((await browser.evaluate("document.querySelector('#title-input').value")) === "只有标题", "the title-only note opens with its title");
   await click("#mode-btn");
-  await browser.waitFor(`document.querySelector('#app').dataset.view === "note-edit"`);
+  await browser.waitFor(`document.querySelector('#app')?.dataset.view === "note-edit"`);
   assert(await browser.evaluate("document.querySelector('#tag-picker').hidden === true && document.querySelector('#note-meta').hidden === true && document.querySelector('#editor-foot').hidden === true"), "edit mode hides the tag row, meta line and footer to leave room for the keyboard");
   assert(await browser.evaluate("!document.activeElement || !document.activeElement.classList.contains('entry-input')"), "entering edit mode with the pencil does not pop the keyboard by itself");
   await selectEntry(0, 0, 0);
   assert(await browser.evaluate("document.activeElement.classList.contains('entry-input') === true"), "tapping an entry focuses it");
   await setValue("#title-input", "");
   await click("#mode-btn");
-  await browser.waitFor(`document.querySelector('#app').dataset.view === "list"`);
+  await browser.waitFor(`document.querySelector('#app')?.dataset.view === "list"`);
   await browser.waitFor("document.querySelectorAll('.note-card').length === 1");
   assert(true, "an emptied note is removed when editing ends");
 
   // Clearing all entries (and then the title) must not close the note editor.
   await click(".note-card");
-  await browser.waitFor(`document.querySelector('#app').dataset.view === "note-view"`);
+  await browser.waitFor(`document.querySelector('#app')?.dataset.view === "note-view"`);
   await click("#mode-btn");
-  await browser.waitFor(`document.querySelector('#app').dataset.view === "note-edit"`);
+  await browser.waitFor(`document.querySelector('#app')?.dataset.view === "note-edit"`);
   await setEntry(0, "");
   await setEntry(1, "");
   await browser.waitFor(`window.__mock.storage.get(${JSON.stringify(noteKey)}).text === ""`, 6000);
@@ -290,10 +290,10 @@ try {
   await setEntry(1, "第二行");
   await browser.waitFor(`window.__mock.storage.get(${JSON.stringify(noteKey)}).text.includes('第二行')`, 6000);
   await click("#mode-btn");
-  await browser.waitFor(`document.querySelector('#app').dataset.view === "note-view"`);
+  await browser.waitFor(`document.querySelector('#app')?.dataset.view === "note-view"`);
   assert((await count("#entries-view .entry")) === 2, "entries come back after editing");
   await browser.evaluate("window.__mock.back()");
-  await browser.waitFor(`document.querySelector('#app').dataset.view === "list"`);
+  await browser.waitFor(`document.querySelector('#app')?.dataset.view === "list"`);
   assert((await count(".note-card")) === 1, "the note is still there after the editor closes");
 
   // Search and tag filter.
@@ -310,59 +310,59 @@ try {
 
   // Existing notes open in view mode; Archive and unarchive.
   await click(".note-card");
-  await browser.waitFor(`document.querySelector('#app').dataset.view === "note-view"`);
+  await browser.waitFor(`document.querySelector('#app')?.dataset.view === "note-view"`);
   assert((await count("#entries-view .entry")) === 2, "existing note opens as separate entries");
   assert(await browser.evaluate("getComputedStyle(document.querySelector('#entries-view .entry')).alignItems === 'center'"), "entry rows centre their text vertically");
   await click("#more-btn");
   await browser.waitFor("!document.querySelector('#overlay').hidden");
   await clickText(".menu-row", "归档");
-  await browser.waitFor(`document.querySelector('#app').dataset.view === "list"`);
+  await browser.waitFor(`document.querySelector('#app')?.dataset.view === "list"`);
   assert((await count(".note-card")) === 0, "archived note leaves the main list");
   await click("#more-btn");
   await clickText(".menu-row", "归档");
-  await browser.waitFor(`document.querySelector('#app').dataset.view === "archive"`);
+  await browser.waitFor(`document.querySelector('#app')?.dataset.view === "archive"`);
   assert((await count(".note-card")) === 1, "archived note is listed under Archive");
   await click(".note-card");
-  await browser.waitFor(`document.querySelector('#app').dataset.view === "note-view"`);
+  await browser.waitFor(`document.querySelector('#app')?.dataset.view === "note-view"`);
   await click("#more-btn");
   await clickText(".menu-row", "取消归档");
-  await browser.waitFor(`document.querySelector('#app').dataset.view === "archive"`);
+  await browser.waitFor(`document.querySelector('#app')?.dataset.view === "archive"`);
   assert((await count(".note-card")) === 0, "unarchived note leaves Archive");
   await browser.evaluate("window.__mock.back()");
-  await browser.waitFor(`document.querySelector('#app').dataset.view === "list"`);
+  await browser.waitFor(`document.querySelector('#app')?.dataset.view === "list"`);
   assert((await count(".note-card")) === 1, "note is back in the main list");
 
   // Trash, read-only note view, restore.
   await click(".note-card");
   await click("#more-btn");
   await clickText(".menu-row", "移到回收站");
-  await browser.waitFor(`document.querySelector('#app').dataset.view === "list"`);
+  await browser.waitFor(`document.querySelector('#app')?.dataset.view === "list"`);
   assert((await count(".note-card")) === 0, "trashed note leaves the main list");
   await click("#more-btn");
   await clickText(".menu-row", "回收站");
-  await browser.waitFor(`document.querySelector('#app').dataset.view === "trash"`);
+  await browser.waitFor(`document.querySelector('#app')?.dataset.view === "trash"`);
   assert((await count(".note-card")) === 1, "trashed note is listed under Trash");
   await click(".note-card");
-  await browser.waitFor(`document.querySelector('#app').dataset.view === "note-view"`);
+  await browser.waitFor(`document.querySelector('#app')?.dataset.view === "note-view"`);
   assert(await browser.evaluate("document.querySelector('#mode-btn').hidden === true && document.querySelector('#title-input').readOnly === true"), "trashed note is read-only");
   assert(await browser.evaluate("!document.querySelector('#entries-view nt-markdown').hasAttribute('checkable')"), "trashed note checkboxes are not tickable");
   await click("#more-btn");
   await clickText(".menu-row", "恢复");
-  await browser.waitFor(`document.querySelector('#app').dataset.view === "trash"`);
+  await browser.waitFor(`document.querySelector('#app')?.dataset.view === "trash"`);
   assert((await count(".note-card")) === 0, "restored note leaves Trash");
   await browser.evaluate("window.__mock.back()");
-  await browser.waitFor(`document.querySelector('#app').dataset.view === "list"`);
+  await browser.waitFor(`document.querySelector('#app')?.dataset.view === "list"`);
   assert((await count(".note-card")) === 1, "restored note is back in the main list");
 
   // Entry menu: delete the second entry in view mode.
   await click(".note-card");
-  await browser.waitFor(`document.querySelector('#app').dataset.view === "note-view"`);
+  await browser.waitFor(`document.querySelector('#app')?.dataset.view === "note-view"`);
   await browser.evaluate("window.__mock.nextChoose = 'delete'");
   await browser.evaluate(`document.querySelectorAll('#entries-view .entry-menu')[1].click()`);
   await browser.waitFor(`document.querySelectorAll('#entries-view .entry').length === 1`);
   assert((await browser.evaluate("document.querySelector('#entries-view nt-markdown').getAttribute('text')")) === "第一条便签", "the entry menu deletes one entry");
   await browser.evaluate("window.__mock.back()");
-  await browser.waitFor(`document.querySelector('#app').dataset.view === "list"`);
+  await browser.waitFor(`document.querySelector('#app')?.dataset.view === "list"`);
 
   // Export and import.
   await click("#more-btn");
@@ -394,29 +394,29 @@ try {
   await click("#sheet-close");
   await browser.waitFor("document.querySelector('#overlay').hidden");
   await browser.evaluate(`[...document.querySelectorAll('.note-card')].find((el) => el.textContent.includes('测试标题')).click()`);
-  await browser.waitFor(`document.querySelector('#app').dataset.view === "note-view"`);
+  await browser.waitFor(`document.querySelector('#app')?.dataset.view === "note-view"`);
   assert(await browser.evaluate("document.querySelector('#tag-picker .chip.on').textContent.includes('未分类')"), "deleted tag shows the note as untagged");
   assert(await browser.evaluate("!document.querySelector('#note-paper').hasAttribute('data-color')"), "the note paper stays on the theme background when the tag is gone");
   await browser.evaluate("window.__mock.back()");
-  await browser.waitFor(`document.querySelector('#app').dataset.view === "list"`);
+  await browser.waitFor(`document.querySelector('#app')?.dataset.view === "list"`);
 
   // Permanent delete from Trash.
   await browser.evaluate(`[...document.querySelectorAll('.note-card')].find((el) => el.textContent.includes('测试标题')).click()`);
   await click("#more-btn");
   await clickText(".menu-row", "移到回收站");
-  await browser.waitFor(`document.querySelector('#app').dataset.view === "list"`);
+  await browser.waitFor(`document.querySelector('#app')?.dataset.view === "list"`);
   await click("#more-btn");
   await clickText(".menu-row", "回收站");
-  await browser.waitFor(`document.querySelector('#app').dataset.view === "trash"`);
+  await browser.waitFor(`document.querySelector('#app')?.dataset.view === "trash"`);
   await click(".note-card");
-  await browser.waitFor(`document.querySelector('#app').dataset.view === "note-view"`);
+  await browser.waitFor(`document.querySelector('#app')?.dataset.view === "note-view"`);
   await click("#more-btn");
   await clickText(".menu-row", "彻底删除");
-  await browser.waitFor(`document.querySelector('#app').dataset.view === "trash"`);
+  await browser.waitFor(`document.querySelector('#app')?.dataset.view === "trash"`);
   await browser.waitFor(`!window.__mock.storage.keys().includes(${JSON.stringify(noteKey)})`);
   assert(true, "permanent delete removes the note from storage");
   await browser.evaluate("window.__mock.back()");
-  await browser.waitFor(`document.querySelector('#app').dataset.view === "list"`);
+  await browser.waitFor(`document.querySelector('#app')?.dataset.view === "list"`);
 
   // Free note: one text box, blank lines kept, and converting between kinds.
   await startNote("整篇便签");
@@ -442,14 +442,14 @@ try {
   assert(await browser.evaluate("!document.documentElement.classList.contains('kb-open')"), "the keyboard state clears");
   assert(await browser.evaluate("getComputedStyle(document.querySelector('#format-bar')).display !== 'none'"), "the format bar is still there when the keyboard closes");
   await click("#mode-btn");
-  await browser.waitFor(`document.querySelector('#app').dataset.view === "note-view"`);
+  await browser.waitFor(`document.querySelector('#app')?.dataset.view === "note-view"`);
   assert((await count("#entries-view .text-body")) === 1, "a free note shows one rendered body");
   assert((await count("#entries-view .entry")) === 0, "a free note has no entry rows");
   await browser.evaluate("window.__mock.back()");
-  await browser.waitFor(`document.querySelector('#app').dataset.view === "list"`);
+  await browser.waitFor(`document.querySelector('#app')?.dataset.view === "list"`);
   assert(await browser.evaluate(`[...document.querySelectorAll('.note-card')].find((el) => el.textContent.includes('整篇测试')).querySelector('.note-text').getAttribute('text') === '第一段\\n第二段'`), "free note card preview does not add entry bullets");
   await browser.evaluate(`[...document.querySelectorAll('.note-card')].find((el) => el.textContent.includes('整篇测试')).click()`);
-  await browser.waitFor(`document.querySelector('#app').dataset.view === "note-view"`);
+  await browser.waitFor(`document.querySelector('#app')?.dataset.view === "note-view"`);
   await click("#more-btn");
   await clickText(".menu-row", "转为条目便签");
   await browser.waitFor(`window.__mock.storage.keys().some((key) => key.startsWith('note:') && window.__mock.storage.get(key).title === '整篇测试' && window.__mock.storage.get(key).kind === 'entries')`, 6000);
@@ -459,7 +459,7 @@ try {
   await click("#sheet-close");
   await browser.waitFor("document.querySelector('#overlay').hidden");
   await browser.evaluate("window.__mock.back()");
-  await browser.waitFor(`document.querySelector('#app').dataset.view === "list"`);
+  await browser.waitFor(`document.querySelector('#app')?.dataset.view === "list"`);
 
   // One more note to keep after the bulk actions.
   await startNote("条目便签");
@@ -467,9 +467,9 @@ try {
   await setEntry(0, "留着");
   await browser.waitFor("window.__mock.storage.keys().some((key) => key.startsWith('note:') && window.__mock.storage.get(key).title === '保留便签')", 6000);
   await click("#mode-btn");
-  await browser.waitFor(`document.querySelector('#app').dataset.view === "note-view"`);
+  await browser.waitFor(`document.querySelector('#app')?.dataset.view === "note-view"`);
   await browser.evaluate("window.__mock.back()");
-  await browser.waitFor(`document.querySelector('#app').dataset.view === "list"`);
+  await browser.waitFor(`document.querySelector('#app')?.dataset.view === "list"`);
 
   // More tags, and the tag sheet lists every tag.
   await click(".add-chip");
@@ -553,7 +553,7 @@ try {
   assert(true, "multi-select archives notes");
   await click("#more-btn");
   await clickText(".menu-row", "归档");
-  await browser.waitFor(`document.querySelector('#app').dataset.view === "archive"`);
+  await browser.waitFor(`document.querySelector('#app')?.dataset.view === "archive"`);
   assert((await count(".note-card")) >= 2, "archived notes appear under Archive");
   await click("#more-btn");
   await clickText(".menu-row", "多选");
@@ -564,7 +564,7 @@ try {
   await browser.waitFor(`${JSON.stringify(unarchivedIds)}.every((id) => window.__mock.storage.get('note:' + id)?.archived === null)`, 6000);
   assert(true, "multi-select unarchives notes under Archive");
   await browser.evaluate("window.__mock.back()");
-  await browser.waitFor(`document.querySelector('#app').dataset.view === "list"`);
+  await browser.waitFor(`document.querySelector('#app')?.dataset.view === "list"`);
 
   await click("#more-btn");
   await clickText(".menu-row", "多选");
@@ -577,7 +577,7 @@ try {
   assert((await count(".note-card")) === 1, "the list keeps the notes that were not selected");
   await click("#more-btn");
   await clickText(".menu-row", "回收站");
-  await browser.waitFor(`document.querySelector('#app').dataset.view === "trash"`);
+  await browser.waitFor(`document.querySelector('#app')?.dataset.view === "trash"`);
   assert((await count(".note-card")) === 2, "trashed notes appear under Trash");
   await click("#more-btn");
   await clickText(".menu-row", "多选");
@@ -590,7 +590,7 @@ try {
   await browser.waitFor(`${JSON.stringify(trashedIds)}.every((id) => !window.__mock.storage.keys().includes('note:' + id))`, 6000);
   assert(true, "multi-select deletes notes permanently");
   await browser.evaluate("window.__mock.back()");
-  await browser.waitFor(`document.querySelector('#app').dataset.view === "list"`);
+  await browser.waitFor(`document.querySelector('#app')?.dataset.view === "list"`);
   assert((await count(".note-card")) === 1, "one note remains for the cleanup checks");
 
   // Language switch.
@@ -598,11 +598,11 @@ try {
   await browser.waitFor(`document.querySelector('#search').placeholder === "Search notes"`);
   assert(true, "context change switches the language");
   await click(".note-card");
-  await browser.waitFor(`document.querySelector('#app').dataset.view === "note-view"`);
+  await browser.waitFor(`document.querySelector('#app')?.dataset.view === "note-view"`);
   assert((await browser.evaluate("document.querySelector('#mode-btn').getAttribute('aria-label')")) === "Edit", "the pencil is labelled Edit");
   assert((await browser.evaluate("document.querySelector('#title-input').placeholder")) === "Title (optional)", "title placeholder is translated");
   await browser.evaluate("window.__mock.back()");
-  await browser.waitFor(`document.querySelector('#app').dataset.view === "list"`);
+  await browser.waitFor(`document.querySelector('#app')?.dataset.view === "list"`);
 
   // Duplicate tag names left in older data are merged when the page loads.
   await browser.evaluate(`(async () => {
@@ -651,11 +651,11 @@ try {
   await browser.wait(150);
   assert(JSON.stringify(await titles()) === JSON.stringify(["最旧创建但最新修改", "中间创建中间修改", "最新创建但最旧修改", "未分类居中"]), "sorting by color follows NextTodo's palette order");
   await click(".note-card");
-  await browser.waitFor(`document.querySelector('#app').dataset.view === "note-view"`);
+  await browser.waitFor(`document.querySelector('#app')?.dataset.view === "note-view"`);
   assert(await browser.evaluate("document.querySelector('#meta-left').textContent === '' && document.querySelector('#meta-time').textContent.length > 0 && !document.querySelector('#meta-time').textContent.startsWith('修改 ')"), "the note top shows only the modified time without a label");
   assert(await browser.evaluate("document.querySelector('#created').textContent.startsWith('创建 ') && document.querySelector('#foot-sep').hidden === false"), "the footer shows the created time next to the character count");
   await browser.evaluate("window.__mock.back()");
-  await browser.waitFor(`document.querySelector('#app').dataset.view === "list"`);
+  await browser.waitFor(`document.querySelector('#app')?.dataset.view === "list"`);
 
   // Card previews keep bullets on plain entries beside ordered items and beside existing bullets.
   await browser.evaluate(`(async () => {
@@ -743,6 +743,15 @@ try {
   assert(armedCard.html.includes("sn-go") && armedCard.html.includes("sn-type on") && armedCard.text.includes("新建整篇便签"), "the free note button turns the list into a big new-free-note button");
   assert((await browser.evaluate("document.querySelector('#quick-card').shadowRoot.querySelectorAll('.sn-row').length")) === 0, "the armed card clears the recent note list");
   assert(await browser.evaluate("(() => { const go = document.querySelector('#quick-card').shadowRoot.querySelector('.sn-go'); const r = document.createRange(); r.selectNodeContents(go); return r.getClientRects().length === 1; })()"), "the big new-note label stays on one line");
+  assert(
+    await browser.evaluate(`(() => {
+      const root = document.querySelector('#quick-card').shadowRoot;
+      const cs = getComputedStyle(root.querySelector('.sn-go'));
+      const selected = getComputedStyle(root.querySelector('.sn-type.on'));
+      return cs.backgroundColor !== selected.backgroundColor && cs.color === selected.backgroundColor && cs.borderTopWidth === '1px';
+    })()`),
+    "the big new-note button uses a neutral surface with primary text, not a primary-colour block",
+  );
   assert(await browser.evaluate("JSON.parse(localStorage.getItem('sticky-preview-device:capture:armed')) === 'text'"), "the armed kind is stored on this device");
   await browser.evaluate("document.querySelector('#quick-card').shadowRoot.querySelector('[data-action=\"new:text\"]').click()");
   await browser.waitFor("!document.querySelector('#quick-card').shadowRoot.querySelector('.sn-go') && document.querySelector('#quick-card').shadowRoot.querySelectorAll('.sn-row').length > 0");
@@ -753,12 +762,12 @@ try {
   await browser.waitFor("document.querySelector('#quick-card')?.shadowRoot?.querySelector('.sn-go')?.textContent.includes('新建整篇便签')");
   await click("#quick-card");
   await browser.waitFor("location.pathname === '/preview/page.html'");
-  await browser.waitFor("document.querySelector('#app').dataset.view === 'note-edit'");
+  await browser.waitFor("document.querySelector('#app')?.dataset.view === 'note-edit'");
   assert(await browser.evaluate("document.querySelector('#overlay').hidden"), "the armed card opens the editor without another kind sheet");
   assert(await browser.evaluate("document.querySelector('.entry-input.text-input') !== null"), "the free note button opens the free-note editor");
   assert(await browser.evaluate("localStorage.getItem('sticky-preview-device:capture:armed') === null"), "the armed kind is consumed once");
   await browser.evaluate("window.__mock.back()");
-  await browser.waitFor("document.querySelector('#app').dataset.view === 'list'");
+  await browser.waitFor("document.querySelector('#app')?.dataset.view === 'list'");
   assert((await count(".note-card")) === 4, "backing out of an empty free note leaves no note");
   await browser.navigate(`${server.url}/preview/widget.html?lang=zh`);
   await browser.waitFor("document.querySelector('#quick-card')?.shadowRoot?.querySelector('.sn')");
@@ -773,15 +782,15 @@ try {
   await browser.waitFor("document.querySelector('#quick-card')?.shadowRoot?.querySelector('.sn-go')?.textContent.includes('新建条目便签')");
   await click("#quick-card");
   await browser.waitFor("location.pathname === '/preview/page.html'");
-  await browser.waitFor("document.querySelector('#app').dataset.view === 'note-edit'");
+  await browser.waitFor("document.querySelector('#app')?.dataset.view === 'note-edit'");
   assert(await browser.evaluate("document.querySelector('#overlay').hidden"), "the armed card opens the entry editor without another kind sheet");
   assert((await count(".entry-input")) === 1 && (await browser.evaluate("document.querySelector('.entry-input.text-input') === null")), "the entry button opens the entry-note editor");
   await setEntry(0, "速记一条");
   await browser.waitFor("window.__mock.storage.keys().some((key) => key.startsWith('note:') && window.__mock.storage.get(key)?.text?.includes('速记一条'))");
   await browser.evaluate("window.__mock.back()");
-  await browser.waitFor("document.querySelector('#app').dataset.view === 'note-view'");
+  await browser.waitFor("document.querySelector('#app')?.dataset.view === 'note-view'");
   await browser.evaluate("window.__mock.back()");
-  await browser.waitFor("document.querySelector('#app').dataset.view === 'list'");
+  await browser.waitFor("document.querySelector('#app')?.dataset.view === 'list'");
   await browser.waitFor("window.__mock.storage.get('card:quick')?.text?.includes('速记一条')");
   assert((await get("card:quick")).html.includes("速记一条"), "the card updates after the new note is saved");
 
@@ -806,6 +815,25 @@ try {
   await browser.waitFor("document.querySelector('#search').placeholder === 'Search notes'");
   await browser.waitFor("window.__mock.storage.get('card:quick')?.title === 'Notes'");
   assert((await get("card:quick")).value === undefined, "the widget card switches to English");
+
+  // Preview-only theme presets: the big button follows the theme's neutral surface, not its primary container.
+  await browser.navigate(`${server.url}/preview/widget.html?lang=zh&theme=mint`);
+  await browser.waitFor("document.querySelector('#quick-card')?.shadowRoot?.querySelector('.sn')");
+  assert(await browser.evaluate("document.documentElement.style.getPropertyValue('--nt-primary-container') === '#a5efd0'"), "the mint preview theme exposes its bright primary container");
+  await browser.evaluate("document.querySelector('#quick-card').shadowRoot.querySelector('[data-action=\"new:entries\"]').click()");
+  await browser.waitFor("document.querySelector('#quick-card')?.shadowRoot?.querySelector('.sn-go')");
+  assert(
+    await browser.evaluate("(() => { const cs = getComputedStyle(document.querySelector('#quick-card').shadowRoot.querySelector('.sn-go')); return cs.backgroundColor === 'rgb(223, 236, 229)' && cs.color === 'rgb(31, 92, 69)'; })()"),
+    "the mint theme big button uses the neutral surface with primary text, not the mint primary container",
+  );
+  await browser.navigate(`${server.url}/preview/page.html?demo=1&lang=zh&theme=blue`);
+  await browser.waitFor("document.querySelectorAll('.note-card').length > 0");
+  assert(await browser.evaluate("document.documentElement.style.getPropertyValue('--nt-primary') === '#1a5fb4'"), "the page preview applies the blue theme variables");
+  await browser.navigate(`${server.url}/preview/phone.html`);
+  await browser.waitFor("document.querySelector('#theme') && document.querySelector('#theme').options.length >= 6");
+  assert(await browser.evaluate("[...document.querySelectorAll('#theme option')].some((o) => o.value === 'mint' && o.textContent.includes('薄荷'))"), "the phone preview offers a theme picker");
+  await browser.evaluate("(() => { const t = document.querySelector('#theme'); t.value = 'mint'; t.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
+  assert(await browser.evaluate("document.querySelector('#frame').src.includes('theme=mint')"), "the phone preview passes the selected theme to the iframe");
 
   const errors = browser.errors.filter((line) => !line.includes("favicon"));
   assert(errors.length === 0, `no console or runtime errors${errors.length ? `: ${errors.join(" | ")}` : ""}`);

@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..");
 const pageHead = `<link rel="stylesheet" href="./base.css" />
+    <script src="./theme.js"></script>
     <script src="./components.js"></script>
     <script src="./mock.js"></script>
     `;

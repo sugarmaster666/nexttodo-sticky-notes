@@ -103,6 +103,10 @@
       </nav>
       <label><input id="dark" type="checkbox" /> 深色</label>
       <label>
+        主题
+        <select id="theme"></select>
+      </label>
+      <label>
         <select id="lang">
           <option value="zh">中文</option>
           <option value="en">English</option>
@@ -112,20 +116,29 @@
     </header>
     <div class="hint" id="hint">需要触摸手势（长按拖拽、多选）时，可在电脑浏览器开发者工具里开启设备触摸模拟；测试脚本本身按手机触屏事件运行。</div>
     <iframe id="frame" title="便签手机预览"></iframe>
+    <script src="./theme.js"></script>
     <script>
       const frame = document.querySelector("#frame");
       const dark = document.querySelector("#dark");
+      const theme = document.querySelector("#theme");
       const lang = document.querySelector("#lang");
       const reload = document.querySelector("#reload");
       const hint = document.querySelector("#hint");
       let view = "list";
+      for (const [id, preset] of Object.entries(window.__previewThemes ?? {})) {
+        const option = document.createElement("option");
+        option.value = id;
+        option.textContent = preset.label ?? id;
+        theme.append(option);
+      }
+      theme.value = "purple";
 
       function render() {
-        const params = new URLSearchParams({ demo: "1", lang: lang.value, chrome: "1" });
+        const params = new URLSearchParams({ demo: "1", lang: lang.value, chrome: "1", theme: theme.value });
         if (dark.checked) params.set("dark", "1");
         if (view === "widget") {
           hint.textContent = "这是手机桌面小组件的模拟预览：点卡片打开便签页；点卡片右上角的“条目”或“整篇”（按钮不能直接打开 App），列表会变成一个“新建条目便签”/“新建整篇便签”的大按钮，再点这个大按钮就直接进入对应编辑器。再点一次同一个类型按钮会取消，回到最近便签列表；不点类型直接点卡片也仍然打开便签列表。";
-          const widget = new URLSearchParams({ lang: lang.value });
+          const widget = new URLSearchParams({ lang: lang.value, theme: theme.value });
           if (dark.checked) widget.set("dark", "1");
           frame.src = `/preview/widget.html?${widget.toString()}`;
           return;
@@ -144,6 +157,7 @@
         });
       });
       dark.addEventListener("change", render);
+      theme.addEventListener("change", render);
       lang.addEventListener("change", render);
       reload.addEventListener("click", render);
       render();
