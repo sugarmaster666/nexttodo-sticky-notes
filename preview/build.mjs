@@ -6,14 +6,20 @@ import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..");
-const head = `<link rel="stylesheet" href="./base.css" />
+const pageHead = `<link rel="stylesheet" href="./base.css" />
     <script src="./components.js"></script>
     <script src="./mock.js"></script>
     `;
+const backgroundHead = `<script src="./mock.js"></script>`;
 
-for (const [from, to] of [["index.html", "page.html"]]) {
+for (const [from, to, head] of [
+  ["index.html", "page.html", pageHead],
+  ["background.html", "background.html", backgroundHead],
+]) {
   const source = readFileSync(join(root, "dist", "plugin", from), "utf8");
-  const injected = source.replace(/<meta\s+name="viewport"[^>]*>/i, (tag) => `${tag}\n    ${head}`);
+  const injected = /<meta\s+name="viewport"[^>]*>/i.test(source)
+    ? source.replace(/<meta\s+name="viewport"[^>]*>/i, (tag) => `${tag}\n    ${head}`)
+    : source.replace(/<head[^>]*>/i, (tag) => `${tag}\n    ${head}`);
   if (injected === source) throw new Error(`No viewport meta in ${from}`);
   writeFileSync(join(here, to), injected);
   console.log(`preview/${to}`);

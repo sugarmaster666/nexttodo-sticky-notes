@@ -1,0 +1,154 @@
+/* The notes card drawn by the plugin: a compact recent list and a + that arms a new note. */
+.sn {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  color: var(--nt-text);
+}
+
+.sn-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 32px;
+}
+
+.sn-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--nt-text-variant);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sn-types {
+  display: flex;
+  flex: none;
+  gap: 4px;
+}
+
+.sn-type {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--nt-radius-button, 10px);
+  background: var(--nt-surface-container);
+  color: var(--nt-text-variant);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.sn-type.on {
+  background: var(--nt-primary);
+  color: var(--nt-on-primary);
+}
+
+.sn-list {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  margin-top: 4px;
+  overflow: hidden;
+}
+
+.sn-row {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  height: 19px;
+}
+
+.sn-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--nt-text-variant);
+}
+
+.sn-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 14px;
+  line-height: 19px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sn-empty {
+  padding-top: 2px;
+  color: var(--nt-text-variant);
+  font-size: 14px;
+  line-height: 19px;
+}
+
+.sn-go {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 0;
+  padding: 8px;
+  border-radius: var(--nt-radius-button, 10px);
+  background: var(--nt-primary-container, var(--nt-surface-container));
+  color: var(--nt-on-primary-container, var(--nt-primary));
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
+}
+
+.sn-go-plus {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--nt-primary);
+  color: var(--nt-on-primary);
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1;
+}
+
+@container (max-width: 120px) {
+  .sn-title {
+    display: none;
+  }
+
+  .sn-head {
+    justify-content: flex-end;
+  }
+}
+
+.c-red { background: var(--nt-color-red); }
+.c-orange { background: var(--nt-color-orange); }
+.c-amber { background: var(--nt-color-amber); }
+.c-yellow { background: var(--nt-color-yellow); }
+.c-lime { background: var(--nt-color-lime); }
+.c-green { background: var(--nt-color-green); }
+.c-teal { background: var(--nt-color-teal); }
+.c-cyan { background: var(--nt-color-cyan); }
+.c-blue { background: var(--nt-color-blue); }
+.c-indigo { background: var(--nt-color-indigo); }
+.c-purple { background: var(--nt-color-purple); }
+.c-pink { background: var(--nt-color-pink); }
+.c-brown { background: var(--nt-color-brown); }
+.c-gray { background: var(--nt-color-gray); }

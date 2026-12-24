@@ -124,7 +124,7 @@
         const params = new URLSearchParams({ demo: "1", lang: lang.value, chrome: "1" });
         if (dark.checked) params.set("dark", "1");
         if (view === "widget") {
-          hint.textContent = "这是手机桌面小组件的模拟预览；点按卡片会模拟从桌面打开便签页。";
+          hint.textContent = "这是手机桌面小组件的模拟预览：点卡片打开便签页；点卡片右上角的“条目”或“整篇”（按钮不能直接打开 App），列表会变成一个“新建条目便签”/“新建整篇便签”的大按钮，再点这个大按钮就直接进入对应编辑器。再点一次同一个类型按钮会取消，回到最近便签列表；不点类型直接点卡片也仍然打开便签列表。";
           const widget = new URLSearchParams({ lang: lang.value });
           if (dark.checked) widget.set("dark", "1");
           frame.src = `/preview/widget.html?${widget.toString()}`;

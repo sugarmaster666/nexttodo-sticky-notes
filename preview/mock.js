@@ -7,13 +7,16 @@
   const toasts = [];
 
   const emit = (event, value) => {
+    const pending = [];
     for (const fn of listeners.get(event) ?? []) {
       try {
-        fn(value);
+        pending.push(Promise.resolve(fn(value)));
       } catch (error) {
         console.error(error);
+        pending.push(Promise.reject(error));
       }
     }
+    return Promise.allSettled(pending);
   };
 
   const raw = {
@@ -23,11 +26,11 @@
     },
     set(key, value) {
       localStorage.setItem(PREFIX + key, JSON.stringify(value));
-      setTimeout(() => emit("data", undefined), 0);
+      setTimeout(() => void emit("data", undefined), 0);
     },
     remove(key) {
       localStorage.removeItem(PREFIX + key);
-      setTimeout(() => emit("data", undefined), 0);
+      setTimeout(() => void emit("data", undefined), 0);
     },
     keys() {
       return Object.keys(localStorage)
@@ -37,6 +40,31 @@
     clear() {
       for (const key of Object.keys(localStorage)) {
         if (key.startsWith(PREFIX)) localStorage.removeItem(key);
+      }
+    },
+  };
+
+  // Device-local storage, like `nt.device.storage`: kept on this preview browser only.
+  const DEVICE_PREFIX = "sticky-preview-device:";
+  const deviceRaw = {
+    get(key) {
+      const value = localStorage.getItem(DEVICE_PREFIX + key);
+      return value == null ? undefined : JSON.parse(value);
+    },
+    set(key, value) {
+      localStorage.setItem(DEVICE_PREFIX + key, JSON.stringify(value));
+    },
+    remove(key) {
+      localStorage.removeItem(DEVICE_PREFIX + key);
+    },
+    keys() {
+      return Object.keys(localStorage)
+        .filter((key) => key.startsWith(DEVICE_PREFIX))
+        .map((key) => key.slice(DEVICE_PREFIX.length));
+    },
+    clear() {
+      for (const key of Object.keys(localStorage)) {
+        if (key.startsWith(DEVICE_PREFIX)) localStorage.removeItem(key);
       }
     },
   };
@@ -83,7 +111,7 @@
 
   const context = {
     plugin: "sugarmaster666/nexttodo-sticky-notes",
-    place: "page",
+    place: params.get("place") === "background" ? "background" : "page",
     id: "notes",
     user: "preview",
     language,
@@ -151,6 +179,7 @@
   const mock = {
     toasts,
     storage: raw,
+    deviceStorage: deviceRaw,
     saved: null,
     copied: null,
     nextImportFiles: [],
@@ -361,13 +390,18 @@
       },
       async vibrate() {},
       storage: {
-        async get() {
-          return undefined;
+        async get(key) {
+          const value = deviceRaw.get(key);
+          return value === undefined ? undefined : JSON.parse(JSON.stringify(value));
         },
-        async set() {},
-        async remove() {},
+        async set(key, value) {
+          deviceRaw.set(key, JSON.parse(JSON.stringify(value)));
+        },
+        async remove(key) {
+          deviceRaw.remove(key);
+        },
         async keys() {
-          return [];
+          return deviceRaw.keys();
         },
       },
     },

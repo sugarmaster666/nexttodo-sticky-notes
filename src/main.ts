@@ -27,6 +27,7 @@ import {
 } from "./notes";
 import { colorName, dict, fmt, langOf, type Lang, type Strings } from "./i18n";
 import { buildWidgetCard } from "./widgets";
+import { takeCapture } from "./capture";
 
 const $ = <T extends Element = HTMLElement>(selector: string): T => {
   const found = document.querySelector<T>(selector);
@@ -123,6 +124,8 @@ let saveTimer: number | undefined;
 let retryTimer: number | undefined;
 let lastWriteAt = 0;
 let reloadToken = 0;
+let loading = false;
+let captureChecking = false;
 const savedOnce = new Set<string>();
 let cardTimer: number | undefined;
 let cardBusy = false;
@@ -1385,6 +1388,28 @@ function createNote(kind: NoteKind): void {
   openEditor(note.id, true);
 }
 
+/** The widget's + armed a new note. Open one only when the page is actually on screen, so a background
+ * action on another device's card cannot surprise the user. */
+async function maybeStartCapture(): Promise<void> {
+  if (loading || captureChecking) return;
+  if (document.visibilityState !== "visible") return;
+  captureChecking = true;
+  try {
+    const kind = await takeCapture();
+    if (!kind) return;
+    if (editingId !== null) {
+      showToast(S.captureBusy);
+      scheduleWidgetCards();
+      return;
+    }
+    if (selecting) stopSelecting();
+    setView("list");
+    createNote(kind);
+  } finally {
+    captureChecking = false;
+  }
+}
+
 function scheduleSave(): void {
   dirty = true;
   setStatus("");
@@ -2397,6 +2422,7 @@ async function doImport(): Promise<void> {
 
 async function reload(): Promise<void> {
   const token = ++reloadToken;
+  loading = true;
   const loaded = await loadAll();
   if (token !== reloadToken) return;
   for (const note of loaded.notes) savedOnce.add(note.id);
@@ -2410,6 +2436,7 @@ async function reload(): Promise<void> {
       } else {
         notes = loaded.notes;
         closeEditorInternal(false);
+        loading = false;
         return;
       }
     } else if (!dirty && remote.updated > local.updated) {
@@ -2428,8 +2455,10 @@ async function reload(): Promise<void> {
     notes = loaded.notes;
   }
   if (filter !== "all" && filter !== "none" && !tags.some((tag) => tag.id === filter)) filter = "all";
+  loading = false;
   render();
   refreshOpenTagList();
+  void maybeStartCapture();
 }
 
 function setView(next: "list" | "archive" | "trash"): void {
@@ -2529,7 +2558,9 @@ document.addEventListener("keydown", (event) => {
 window.addEventListener("pagehide", flushEditing);
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden") flushEditing();
+  else void maybeStartCapture();
 });
+window.addEventListener("focus", () => void maybeStartCapture());
 const refitActiveEntry = () => {
   if (editingId === null || noteMode !== "edit") return;
   window.setTimeout(() => {

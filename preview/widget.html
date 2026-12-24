@@ -14,6 +14,30 @@
         --outline: rgba(0, 0, 0, 0.08);
         --shadow: 0 12px 32px rgba(0, 0, 0, 0.14);
         --accent: #2f6f4e;
+        --nt-text: var(--text);
+        --nt-text-variant: var(--muted);
+        --nt-primary: var(--accent);
+        --nt-on-primary: #ffffff;
+        --nt-primary-container: #d7eadf;
+        --nt-on-primary-container: #173d2a;
+        --nt-surface-container: #eef1f5;
+        --nt-font: system-ui, -apple-system, "Segoe UI", sans-serif;
+        --nt-font-weight: 400;
+        --nt-radius-button: 10px;
+        --nt-color-red: #d9534f;
+        --nt-color-orange: #e8833a;
+        --nt-color-amber: #e6a23c;
+        --nt-color-yellow: #d9c036;
+        --nt-color-lime: #8bc34a;
+        --nt-color-green: #4caf50;
+        --nt-color-teal: #26a69a;
+        --nt-color-cyan: #29b6f6;
+        --nt-color-blue: #3b82f6;
+        --nt-color-indigo: #5c6bc0;
+        --nt-color-purple: #9c27b0;
+        --nt-color-pink: #e91e63;
+        --nt-color-brown: #8d6e63;
+        --nt-color-gray: #9e9e9e;
       }
 
       [data-dark="1"] {
@@ -25,6 +49,24 @@
         --outline: rgba(255, 255, 255, 0.1);
         --shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
         --accent: #7cc4a0;
+        --nt-on-primary: #102016;
+        --nt-primary-container: #264a37;
+        --nt-on-primary-container: #b7e3c9;
+        --nt-surface-container: #262d37;
+        --nt-color-red: #ef6f6a;
+        --nt-color-orange: #f29b5a;
+        --nt-color-amber: #f0b85a;
+        --nt-color-yellow: #e8d45c;
+        --nt-color-lime: #a4d65e;
+        --nt-color-green: #68c96d;
+        --nt-color-teal: #45c2b6;
+        --nt-color-cyan: #58c7f5;
+        --nt-color-blue: #6aa3f8;
+        --nt-color-indigo: #7f8ed8;
+        --nt-color-purple: #b85fcb;
+        --nt-color-pink: #f06a9a;
+        --nt-color-brown: #b08a7f;
+        --nt-color-gray: #b4b4b4;
       }
 
       * {
@@ -88,50 +130,46 @@
 
       .widget {
         position: relative;
-        display: flex;
-        flex-direction: column;
-        align-items: stretch;
-        min-height: 158px;
-        padding: 14px;
+        display: block;
+        width: 170px;
+        max-width: 100%;
+        height: 158px;
+        padding: 12px 14px;
         border: 1px solid var(--outline);
-        border-radius: 24px;
+        border-radius: 20px;
         background: var(--surface);
         box-shadow: var(--shadow);
         color: var(--text);
         text-align: left;
         cursor: pointer;
         overflow: hidden;
-        transition: transform 0.12s ease;
       }
 
-      .widget.small {
-        width: min(180px, 100%);
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
       }
 
-      .widget:active {
-        transform: scale(0.985);
-      }
-
-      .widget-title {
+      .controls button {
+        min-height: 32px;
+        padding: 0 11px;
+        border: 1px solid var(--outline);
+        border-radius: 8px;
+        background: var(--surface);
+        color: var(--text);
+        font: inherit;
         font-size: 12px;
-        color: var(--muted);
-        line-height: 1.2;
+        cursor: pointer;
       }
 
-      .widget-text {
-        display: -webkit-box;
-        margin-top: 8px;
-        overflow: hidden;
-        font-size: 13px;
-        line-height: 1.4;
-        white-space: pre-line;
-        -webkit-box-orient: vertical;
-        -webkit-line-clamp: 5;
+      .controls button:hover {
+        border-color: var(--accent);
       }
 
       .widget-hint {
         display: flex;
-        align-items: center;
+        align-items: flex-start;
         gap: 8px;
         padding: 10px 12px;
         border: 1px dashed var(--outline);
@@ -142,7 +180,9 @@
       }
 
       .widget-hint strong {
+        flex: none;
         color: var(--accent);
+        white-space: nowrap;
       }
     </style>
   </head>
@@ -158,10 +198,11 @@
       </div>
       <div>
         <p class="label" id="quick-label"></p>
-        <button class="widget small" id="quick-card" type="button">
-          <span class="widget-title" id="quick-title"></span>
-          <span class="widget-text" id="quick-text"></span>
-        </button>
+        <div class="widget" id="quick-card" role="button" tabindex="0" aria-label="便签"></div>
+      </div>
+      <div class="controls">
+        <button type="button" id="refresh-card"></button>
+        <button type="button" id="reset-card"></button>
       </div>
       <div class="widget-hint" id="hint"></div>
     </main>
@@ -175,24 +216,42 @@
       const text = {
         zh: {
           heading: "桌面小组件",
-          sub: "一张 2×2 卡片：标题“便签”在左上角，下面约 5 行最近便签标题（圆点跟标签颜色），点按打开便签页。",
+          sub: "一张 2×2 卡片：左上角“便签”，右上角“条目”“整篇”两个类型按钮；下面 5 行最近便签标题（圆点跟标签颜色）。点卡片打开便签页；点类型按钮后，列表会变成一个“新建条目便签”/“新建整篇便签”的大按钮，再点这个大按钮进入对应编辑器。",
           quickLabel: "便签 · 2×2",
-          hint: "点按卡片 → 打开便签页。",
+          refresh: "模拟过零点刷新（card.refresh）",
+          reset: "清除速记就绪",
+          hint: "<strong>条目 / 整篇</strong><span>按钮不能直接打开 App（NextTodo 小组件按钮只能通知后台）：点“条目”或“整篇”后，列表会变成一个“新建条目便签”/“新建整篇便签”的大按钮；再点这个大按钮（也就是点卡片）就直接进入对应编辑器。再点一次同一个类型按钮会取消，回到最近便签列表；不点类型直接点卡片也仍然打开便签列表。最少 2 次点击。</span>",
+          entryShort: "条目",
+          textShort: "整篇",
+          newEntry: "新建条目便签",
+          newText: "新建整篇便签",
+          separator: "，",
         },
         en: {
           heading: "Home screen widget",
-          sub: "A 2×2 card: “Notes” at the top-left with about 5 recent note titles below (dots follow tag colours). Tap to open Notes.",
+          sub: "A 2×2 card: “Notes” at the top-left, “Entry” and “Free” type buttons at the top-right, and 5 recent note titles below (dots follow tag colours). Tap the card to open Notes; pick a type button and the list turns into a big “New entry note”/“New free note” button; tap that button to open that editor.",
           quickLabel: "Notes · 2×2",
-          hint: "Tap the card → open Notes.",
+          refresh: "Simulate midnight refresh (card.refresh)",
+          reset: "Clear armed note",
+          hint: "<strong>Entry / Free</strong><span>Buttons cannot open the app directly (NextTodo widget buttons only call the background): tap “Entry” or “Free” and the list turns into a big “New entry note”/“New free note” button; tapping that button (the card itself) opens that editor. Tap the same type button again to cancel and go back to the recent list; tapping the card without picking a type still opens the notes list. Two taps at minimum.</span>",
+          entryShort: "Entry",
+          textShort: "Free",
+          newEntry: "New entry note",
+          newText: "New free note",
+          separator: ", ",
         },
       }[lang];
 
       document.querySelector("#heading").textContent = text.heading;
       document.querySelector("#sub").textContent = text.sub;
       document.querySelector("#quick-label").textContent = text.quickLabel;
-      document.querySelector("#hint").innerHTML = `<strong>→</strong><span>${text.hint}</span>`;
+      document.querySelector("#refresh-card").textContent = text.refresh;
+      document.querySelector("#reset-card").textContent = text.reset;
+      document.querySelector("#hint").innerHTML = text.hint;
 
       const prefix = "sticky-preview:";
+      const devicePrefix = "sticky-preview-device:";
+      const captureKey = `${devicePrefix}capture:armed`;
       const read = (key) => {
         try {
           const value = localStorage.getItem(prefix + key);
@@ -201,28 +260,160 @@
           return null;
         }
       };
+
       const fallback = {
-        quick: {
-          title: lang === "zh" ? "便签" : "Notes",
-          text: lang === "zh"
-            ? "🟣 每日十分钟\n🟢 阳台的薄荷\n🔵 周会问题\n🟠 牛奶鸡蛋\n🟣 如果不知道…"
-            : "🟣 Daily ten\n🟢 Balcony mint\n🔵 Meeting questions\n🟠 Milk and eggs\n🟣 If you don't know…",
+        zh: {
+          title: "便签",
+          rows: [
+            { color: "purple", text: "每日十分钟" },
+            { color: "green", text: "阳台的薄荷" },
+            { color: "blue", text: "周会问题" },
+            { color: "orange", text: "牛奶鸡蛋" },
+            { color: "purple", text: "如果不知道…" },
+          ],
         },
-      };
-      const quick = read("card:quick") ?? fallback.quick;
+        en: {
+          title: "Notes",
+          rows: [
+            { color: "purple", text: "Daily ten" },
+            { color: "green", text: "Balcony mint" },
+            { color: "blue", text: "Meeting questions" },
+            { color: "orange", text: "Milk and eggs" },
+            { color: "purple", text: "If you don't know…" },
+          ],
+        },
+      }[lang];
 
-      const fill = (name, card) => {
-        document.querySelector(`#${name}-title`).textContent = card.title;
-        document.querySelector(`#${name}-text`).textContent = card.text;
-      };
-      fill("quick", quick);
+      const escapeHtml = (value) =>
+        String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-      const openQuick = () => {
+      const fallbackCard = () => {
+        const rows = fallback.rows
+          .map(
+            (row) =>
+              `<div class="sn-row"><span class="sn-dot c-${row.color}"></span><span class="sn-text">${escapeHtml(row.text)}</span></div>`,
+          )
+          .join("");
+        const html =
+          `<div class="sn"><div class="sn-head"><span class="sn-title">${escapeHtml(fallback.title)}</span>` +
+          `<span class="sn-types">` +
+          `<span class="sn-type" data-action="new:entries" aria-label="${escapeHtml(text.newEntry)}">${escapeHtml(text.entryShort)}</span>` +
+          `<span class="sn-type" data-action="new:text" aria-label="${escapeHtml(text.newText)}">${escapeHtml(text.textShort)}</span>` +
+          `</span></div><div class="sn-list">${rows}</div></div>`;
+        return { title: fallback.title, text: fallback.rows.map((row) => row.text).join("\n"), html };
+      };
+
+      const host = document.querySelector("#quick-card");
+      const shadow = host.attachShadow({ mode: "open" });
+      let cardCss = "";
+
+      const renderCard = (card) => {
+        const html = typeof card?.html === "string" && card.html.trim() ? card.html : "";
+        if (html) {
+          shadow.innerHTML = `<style>${cardCss}</style>${html}`;
+          for (const button of shadow.querySelectorAll("[data-action]")) {
+            button.setAttribute("role", "button");
+            button.setAttribute("tabindex", "0");
+          }
+        } else {
+          shadow.innerHTML =
+            `<style>${cardCss}</style><div class="sn"><div class="sn-head"><span class="sn-title">${escapeHtml(card?.title ?? "")}</span></div>` +
+            `<div class="sn-list"><div class="sn-empty">${escapeHtml(card?.text ?? "")}</div></div></div>`;
+        }
+        const label = [card?.title, card?.text].filter(Boolean).join(text.separator);
+        if (label) document.querySelector("#quick-card").setAttribute("aria-label", label);
+      };
+
+      const renderFromStorage = () => {
+        const card = read("card:quick");
+        renderCard(card ?? fallbackCard());
+      };
+
+      let backgroundReady;
+      const startBackground = () => {
+        const frame = document.createElement("iframe");
+        frame.hidden = true;
+        frame.title = "background";
+        frame.src = `/preview/background.html?place=background&lang=${lang}`;
+        backgroundReady = new Promise((resolve, reject) => {
+          frame.addEventListener(
+            "load",
+            () => {
+              const win = frame.contentWindow;
+              if (win && win.__mock) resolve(win.__mock);
+              else reject(new Error("background mock is not ready"));
+            },
+            { once: true },
+          );
+          frame.addEventListener("error", () => reject(new Error("background failed to load")), { once: true });
+        });
+        document.body.append(frame);
+      };
+
+      const runAction = async (action) => {
+        try {
+          const bg = await backgroundReady;
+          await bg.emit("card.action", { card: "quick", action });
+          renderFromStorage();
+        } catch (error) {
+          console.error(error);
+        }
+      };
+
+      shadow.addEventListener("click", (event) => {
+        const button = event.target instanceof Element ? event.target.closest("[data-action]") : null;
+        if (!button) return;
+        event.preventDefault();
+        event.stopPropagation();
+        void runAction(button.getAttribute("data-action"));
+      });
+      shadow.addEventListener("keydown", (event) => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        const button = event.target instanceof Element ? event.target.closest("[data-action]") : null;
+        if (!button) return;
+        event.preventDefault();
+        void runAction(button.getAttribute("data-action"));
+      });
+
+      const openPage = () => {
         const next = new URLSearchParams({ demo: "1", lang, chrome: "1" });
         if (dark) next.set("dark", "1");
         location.href = `/preview/page.html?${next.toString()}`;
       };
-      document.querySelector("#quick-card").addEventListener("click", openQuick);
+      const cardEl = document.querySelector("#quick-card");
+      cardEl.addEventListener("click", openPage);
+      cardEl.addEventListener("keydown", (event) => {
+        if (event.target !== event.currentTarget) return;
+        if (event.key !== "Enter" && event.key !== " ") return;
+        event.preventDefault();
+        openPage();
+      });
+
+      const refreshCard = async () => {
+        try {
+          const bg = await backgroundReady;
+          await bg.emit("card.refresh", undefined);
+          renderFromStorage();
+        } catch (error) {
+          console.error(error);
+        }
+      };
+      const clearArmed = async () => {
+        localStorage.removeItem(captureKey);
+        await refreshCard();
+      };
+      document.querySelector("#refresh-card").addEventListener("click", () => void refreshCard());
+      document.querySelector("#reset-card").addEventListener("click", () => void clearArmed());
+
+      const cssReady = fetch("/cards.css")
+        .then((response) => (response.ok ? response.text() : ""))
+        .catch(() => "");
+
+      void (async () => {
+        cardCss = await cssReady;
+        startBackground();
+        renderFromStorage();
+      })();
     </script>
   </body>
 </html>
