@@ -166,6 +166,24 @@
         border-color: var(--accent);
       }
 
+      .controls label {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        min-height: 32px;
+        padding: 0 11px;
+        border: 1px solid var(--outline);
+        border-radius: 8px;
+        background: var(--surface);
+        color: var(--text);
+        font-size: 12px;
+        cursor: pointer;
+      }
+
+      .controls input {
+        margin: 0;
+      }
+
       .widget-hint {
         display: flex;
         align-items: flex-start;
@@ -203,6 +221,7 @@
       <div class="controls">
         <button type="button" id="refresh-card"></button>
         <button type="button" id="reset-card"></button>
+        <label><input type="checkbox" id="legacy" /><span id="legacy-label"></span></label>
       </div>
       <div class="widget-hint" id="hint"></div>
     </main>
@@ -216,11 +235,12 @@
       const text = {
         zh: {
           heading: "桌面小组件",
-          sub: "一张 2×2 卡片：左上角“便签”，右上角“条目”“整篇”两个类型按钮；下面 5 行最近便签标题（圆点跟标签颜色）。点卡片打开便签页；点类型按钮后，列表会变成一个“新建条目便签”/“新建整篇便签”的大按钮，再点这个大按钮进入对应编辑器。",
+          sub: "一张 2×2 卡片：左上角“便签”，右上角“条目”“整篇”两个类型按钮，下面 5 行最近便签标题（圆点跟标签颜色）。点“条目”或“整篇”直接进入对应新建编辑器；点卡片空白处打开便签列表。",
           quickLabel: "便签 · 2×2",
           refresh: "模拟过零点刷新（card.refresh）",
           reset: "清除速记就绪",
-          hint: "<strong>条目 / 整篇</strong><span>按钮不能直接打开 App（NextTodo 小组件按钮只能通知后台）：点“条目”或“整篇”后，列表会变成一个“新建条目便签”/“新建整篇便签”的大按钮；再点这个大按钮（也就是点卡片）就直接进入对应编辑器。再点一次同一个类型按钮会取消，回到最近便签列表；不点类型直接点卡片也仍然打开便签列表。最少 2 次点击。</span>",
+          legacyLabel: "模拟旧版 NextTodo（1.7/1.8）",
+          hint: "<strong>直达</strong><span>NextTodo 1.9 起，卡片按钮带 data-open / data-item：点“条目”或“整篇”直接打开对应编辑器。旧版 1.7/1.8 只认 data-action，会退回到“先点类型，再点大按钮”的两步方式；勾选上面的“模拟旧版”可以查看这个回退。</span>",
           entryShort: "条目",
           textShort: "整篇",
           newEntry: "新建条目便签",
@@ -229,11 +249,12 @@
         },
         en: {
           heading: "Home screen widget",
-          sub: "A 2×2 card: “Notes” at the top-left, “Entry” and “Free” type buttons at the top-right, and 5 recent note titles below (dots follow tag colours). Tap the card to open Notes; pick a type button and the list turns into a big “New entry note”/“New free note” button; tap that button to open that editor.",
+          sub: "A 2×2 card: “Notes” at the top-left, “Entry” and “Free” type buttons at the top-right, and 5 recent note titles below (dots follow tag colours). Tap “Entry” or “Free” to open that new-note editor directly; tap the card's empty area to open the notes list.",
           quickLabel: "Notes · 2×2",
           refresh: "Simulate midnight refresh (card.refresh)",
           reset: "Clear armed note",
-          hint: "<strong>Entry / Free</strong><span>Buttons cannot open the app directly (NextTodo widget buttons only call the background): tap “Entry” or “Free” and the list turns into a big “New entry note”/“New free note” button; tapping that button (the card itself) opens that editor. Tap the same type button again to cancel and go back to the recent list; tapping the card without picking a type still opens the notes list. Two taps at minimum.</span>",
+          legacyLabel: "Simulate older NextTodo (1.7/1.8)",
+          hint: "<strong>Direct open</strong><span>Since NextTodo 1.9, card buttons carry data-open / data-item: “Entry” or “Free” opens that editor directly. Older 1.7/1.8 only know data-action and fall back to “pick a type, then tap the big button”; tick “Simulate older” above to see that fallback.</span>",
           entryShort: "Entry",
           textShort: "Free",
           newEntry: "New entry note",
@@ -247,6 +268,7 @@
       document.querySelector("#quick-label").textContent = text.quickLabel;
       document.querySelector("#refresh-card").textContent = text.refresh;
       document.querySelector("#reset-card").textContent = text.reset;
+      document.querySelector("#legacy-label").textContent = text.legacyLabel;
       document.querySelector("#hint").innerHTML = text.hint;
 
       const prefix = "sticky-preview:";
@@ -297,8 +319,8 @@
         const html =
           `<div class="sn"><div class="sn-head"><span class="sn-title">${escapeHtml(fallback.title)}</span>` +
           `<span class="sn-types">` +
-          `<span class="sn-type" data-action="new:entries" aria-label="${escapeHtml(text.newEntry)}">${escapeHtml(text.entryShort)}</span>` +
-          `<span class="sn-type" data-action="new:text" aria-label="${escapeHtml(text.newText)}">${escapeHtml(text.textShort)}</span>` +
+          `<span class="sn-type" data-open="notes" data-item="new:entries" data-action="new:entries" aria-label="${escapeHtml(text.newEntry)}">${escapeHtml(text.entryShort)}</span>` +
+          `<span class="sn-type" data-open="notes" data-item="new:text" data-action="new:text" aria-label="${escapeHtml(text.newText)}">${escapeHtml(text.textShort)}</span>` +
           `</span></div><div class="sn-list">${rows}</div></div>`;
         return { title: fallback.title, text: fallback.rows.map((row) => row.text).join("\n"), html };
       };
@@ -306,12 +328,14 @@
       const host = document.querySelector("#quick-card");
       const shadow = host.attachShadow({ mode: "open" });
       let cardCss = "";
+      let legacy = params.get("legacy") === "1";
 
       const renderCard = (card) => {
         const html = typeof card?.html === "string" && card.html.trim() ? card.html : "";
         if (html) {
           shadow.innerHTML = `<style>${cardCss}</style>${html}`;
-          for (const button of shadow.querySelectorAll("[data-action]")) {
+          const selector = legacy ? "[data-action]" : "[data-open], [data-action]";
+          for (const button of shadow.querySelectorAll(selector)) {
             button.setAttribute("role", "button");
             button.setAttribute("tabindex", "0");
           }
@@ -360,28 +384,37 @@
         }
       };
 
-      shadow.addEventListener("click", (event) => {
-        const button = event.target instanceof Element ? event.target.closest("[data-action]") : null;
+      const activate = (event) => {
+        const button = event.target instanceof Element ? event.target.closest("[data-open], [data-action]") : null;
         if (!button) return;
+        const open = button.getAttribute("data-open");
+        if (!legacy && open) {
+          event.preventDefault();
+          event.stopPropagation();
+          openPage({ item: button.getAttribute("data-item") });
+          return;
+        }
+        const action = button.getAttribute("data-action");
+        if (!action) return;
         event.preventDefault();
         event.stopPropagation();
-        void runAction(button.getAttribute("data-action"));
-      });
+        void runAction(action);
+      };
+      shadow.addEventListener("click", activate);
       shadow.addEventListener("keydown", (event) => {
         if (event.key !== "Enter" && event.key !== " ") return;
-        const button = event.target instanceof Element ? event.target.closest("[data-action]") : null;
-        if (!button) return;
-        event.preventDefault();
-        void runAction(button.getAttribute("data-action"));
+        activate(event);
       });
 
-      const openPage = () => {
+      const openPage = (options = {}) => {
         const next = new URLSearchParams({ demo: "1", lang, chrome: "1" });
         if (dark) next.set("dark", "1");
+        if (params.get("theme")) next.set("theme", params.get("theme"));
+        if (options.item) next.set("item", options.item);
         location.href = `/preview/page.html?${next.toString()}`;
       };
       const cardEl = document.querySelector("#quick-card");
-      cardEl.addEventListener("click", openPage);
+      cardEl.addEventListener("click", () => openPage());
       cardEl.addEventListener("keydown", (event) => {
         if (event.target !== event.currentTarget) return;
         if (event.key !== "Enter" && event.key !== " ") return;
@@ -404,6 +437,12 @@
       };
       document.querySelector("#refresh-card").addEventListener("click", () => void refreshCard());
       document.querySelector("#reset-card").addEventListener("click", () => void clearArmed());
+      const legacyBox = document.querySelector("#legacy");
+      legacyBox.checked = legacy;
+      legacyBox.addEventListener("change", () => {
+        legacy = legacyBox.checked;
+        renderFromStorage();
+      });
 
       const cssReady = fetch("/cards.css")
         .then((response) => (response.ok ? response.text() : ""))

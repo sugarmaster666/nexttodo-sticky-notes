@@ -85,9 +85,11 @@ export interface WidgetStrings {
 
 /** The one card the phone's “plugin card” widget shows: recent titles, with buttons for an entry or free note.
  *
- * The buttons cannot open the editor: NextTodo's widget buttons only call the background. They arm the
- * chosen kind in device storage and turn the list into a big "new note" button; tapping the card then opens
- * that editor. */
+ * NextTodo 1.9 reads `data-open`/`data-item` and opens the notes page straight at that item, so the type
+ * buttons start a new note in one tap. Older NextTodo (1.7/1.8) only knows `data-action`: the same type
+ * buttons then arm the chosen kind in device storage and turn the list into a big "new note" button;
+ * tapping the card then opens that editor. While a kind is armed the type buttons keep their old arm/cancel
+ * behaviour, so the fallback still works even on a newer host. */
 export function buildWidgetCard(notes: Note[], tags: Tag[], strings: WidgetStrings, options: { armed?: CaptureKind | null } = {}): Card {
   const list = widgetNotes(notes);
   const tagColors = new Map(tags.map((tag) => [tag.id, tag.color]));
@@ -110,12 +112,16 @@ export function buildWidgetCard(notes: Note[], tags: Tag[], strings: WidgetStrin
     })
     .join("");
   const body = armed
-    ? `<div class="sn-go">${escapeHtml(goText)}</div>`
+    ? `<div class="sn-go" data-open="notes" data-item="new:${armed}">${escapeHtml(goText)}</div>`
     : rows
       ? rows
       : `<div class="sn-empty">${escapeHtml(strings.emptyNotes)}</div>`;
-  const typeButton = (kind: CaptureKind, label: string, aria: string, cancel: string) =>
-    `<span class="sn-type${armed === kind ? " on" : ""}" data-action="new:${kind}" aria-label="${escapeHtml(armed === kind ? cancel : aria)}">${escapeHtml(label)}</span>`;
+  // When a kind is armed (only older NextTodo arms now), keep data-open off the type buttons so the
+  // selected one can still cancel through `card.action`, and the other one can switch kinds.
+  const typeButton = (kind: CaptureKind, label: string, aria: string, cancel: string) => {
+    const open = armed ? "" : ` data-open="notes" data-item="new:${kind}"`;
+    return `<span class="sn-type${armed === kind ? " on" : ""}"${open} data-action="new:${kind}" aria-label="${escapeHtml(armed === kind ? cancel : aria)}">${escapeHtml(label)}</span>`;
+  };
   const html =
     `<div class="sn"><div class="sn-head"><span class="sn-title">${escapeHtml(clip(strings.title, 20))}</span>` +
     `<span class="sn-types">${typeButton("entries", strings.kindEntriesShort, strings.kindEntries, strings.cancelEntryNote)}` +

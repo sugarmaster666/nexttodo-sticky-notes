@@ -18,8 +18,9 @@ nt.on("card.action", async ({ card, action }) => {
   if (card !== "quick") return;
   const kind: CaptureKind | null = action === "new:entries" ? "entries" : action === "new:text" ? "text" : null;
   if (!kind) return;
-  // A widget button cannot open the editor: arm this kind and let the card show the big button.
-  // Tapping the already-selected kind again clears it, so the card goes back to the recent list.
+  // NextTodo 1.9 opens the editor directly through `data-open`; this path is only for 1.7/1.8,
+  // which only know `data-action`. Arm this kind and let the card show the big button. Tapping the
+  // already-selected kind again clears it, so the card goes back to the recent list.
   const current = await captureArmed();
   if (current === kind) await clearCapture();
   else await armCapture(kind);

@@ -1,4 +1,5 @@
-/** Device-local key: the widget's type button armed a new note; the next time Notes opens it starts that kind. */
+/** Device-local key: on NextTodo 1.7/1.8 the widget's type button armed a new note; the next time Notes
+ * opens it starts that kind. NextTodo 1.9+ opens the page with `nt.context.item` instead. */
 const CAPTURE_KEY = "capture:armed";
 
 export type CaptureKind = "entries" | "text";

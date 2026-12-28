@@ -1,4 +1,4 @@
-/* The notes card drawn by the plugin: a compact recent list and a + that arms a new note. */
+/* The notes card drawn by the plugin: a compact recent list with entry/free type buttons. */
 .sn {
   display: flex;
   flex-direction: column;

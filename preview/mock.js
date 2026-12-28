@@ -113,6 +113,8 @@
     plugin: "sugarmaster666/nexttodo-sticky-notes",
     place: params.get("place") === "background" ? "background" : "page",
     id: "notes",
+    // NextTodo 1.9 passes a card button's data-item here; page.html?item=new%3Aentries simulates it.
+    item: params.get("item") || undefined,
     user: "preview",
     language,
     theme: { base: "default", controls: "default", motion: "default", dark },

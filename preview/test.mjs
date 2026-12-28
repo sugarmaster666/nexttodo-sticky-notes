@@ -684,7 +684,7 @@ try {
     "checkbox items and bullet items render as two lists in the card",
   );
 
-  // The phone's plugin-card widget shows recent note titles and a + that arms a new note.
+  // The phone's plugin-card widget shows recent note titles, with type buttons and rows that open the notes page.
   await browser.navigate(`${server.url}/preview/page.html?fresh=1&lang=zh`);
   await browser.waitFor("!document.querySelector('#empty').hidden");
   await browser.waitFor("Boolean(window.__mock.storage.get('card:quick'))");
@@ -692,10 +692,13 @@ try {
   assert(emptyCard.title === "便签" && emptyCard.value === undefined && emptyCard.text === "还没有便签", "the empty widget card says there are no notes");
   assert(
     typeof emptyCard.html === "string" &&
+      emptyCard.html.includes('data-open="notes"') &&
+      emptyCard.html.includes('data-item="new:entries"') &&
+      emptyCard.html.includes('data-item="new:text"') &&
       emptyCard.html.includes('data-action="new:entries"') &&
       emptyCard.html.includes('data-action="new:text"') &&
       emptyCard.html.includes("sn-types"),
-    "the widget card html has entry and free note buttons",
+    "the widget card html has direct-open entry and free note buttons with an older-host fallback",
   );
   assert(emptyCard.html.length <= 16 * 1024, "the widget card html stays within NextTodo's 16 KB limit");
   await browser.evaluate(`(async () => {
@@ -724,9 +727,9 @@ try {
   assert((await browser.evaluate("document.querySelector('#quick-card').shadowRoot.querySelector('.sn-list').textContent")).includes("写周报"), "widget preview lists recent notes with tag-colour dots");
   assert(
     await browser.evaluate(
-      "document.querySelector('#quick-card').shadowRoot.querySelector('[data-action=\"new:entries\"]') !== null && document.querySelector('#quick-card').shadowRoot.querySelector('[data-action=\"new:text\"]') !== null",
+      "document.querySelector('#quick-card').shadowRoot.querySelector('[data-open=\"notes\"][data-item=\"new:entries\"]') !== null && document.querySelector('#quick-card').shadowRoot.querySelector('[data-open=\"notes\"][data-item=\"new:text\"]') !== null",
     ),
-    "widget preview shows entry and free note buttons",
+    "widget preview shows the direct-open entry and free note buttons",
   );
   assert((await count("#recent-card")) === 0, "widget preview shows one card");
   await click("#quick-card");
@@ -734,8 +737,79 @@ try {
   await browser.waitFor("document.querySelectorAll('.note-card').length === 4");
   assert(await browser.evaluate("!document.querySelector('#quick-capture')"), "tapping the widget opens the normal Notes page with no quick capture bar");
 
-  // A type button arms that kind (widget buttons cannot open the app), then tapping the card opens its editor.
+  // NextTodo 1.9: a type button opens the matching editor in one tap, with no armed marker.
   await browser.navigate(`${server.url}/preview/widget.html?lang=zh`);
+  await browser.waitFor("document.querySelector('#quick-card')?.shadowRoot?.querySelector('.sn')");
+  await browser.evaluate("document.querySelector('#quick-card').shadowRoot.querySelector('[data-open=\"notes\"][data-item=\"new:text\"]').click()");
+  await browser.waitFor("location.pathname === '/preview/page.html'");
+  await browser.waitFor("document.querySelector('#app')?.dataset.view === 'note-edit'");
+  assert(await browser.evaluate("new URLSearchParams(location.search).get('item') === 'new:text'"), "the free note button passes new:text to the notes page");
+  assert(await browser.evaluate("document.querySelector('#overlay').hidden"), "the free note button opens the editor without another kind sheet");
+  assert(await browser.evaluate("document.querySelector('.entry-input.text-input') !== null"), "the free note button opens the free-note editor directly");
+  assert(await browser.evaluate("localStorage.getItem('sticky-preview-device:capture:armed') === null"), "the direct-open button does not arm the older fallback marker");
+  await browser.evaluate("window.__mock.back()");
+  await browser.waitFor("document.querySelector('#app')?.dataset.view === 'list'");
+  assert((await count(".note-card")) === 4, "backing out of an empty free note leaves no note");
+
+  await browser.navigate(`${server.url}/preview/widget.html?lang=zh`);
+  await browser.waitFor("document.querySelector('#quick-card')?.shadowRoot?.querySelector('.sn')");
+  await browser.evaluate("document.querySelector('#quick-card').shadowRoot.querySelector('[data-open=\"notes\"][data-item=\"new:entries\"]').click()");
+  await browser.waitFor("location.pathname === '/preview/page.html'");
+  await browser.waitFor("document.querySelector('#app')?.dataset.view === 'note-edit'");
+  assert(await browser.evaluate("document.querySelector('#overlay').hidden"), "the entry button opens the editor without another kind sheet");
+  assert((await count(".entry-input")) === 1 && (await browser.evaluate("document.querySelector('.entry-input.text-input') === null")), "the entry button opens the entry-note editor directly");
+  await setEntry(0, "速记一条");
+  await browser.waitFor("window.__mock.storage.keys().some((key) => key.startsWith('note:') && window.__mock.storage.get(key)?.text?.includes('速记一条'))");
+  await browser.evaluate("window.__mock.back()");
+  await browser.waitFor("document.querySelector('#app')?.dataset.view === 'note-view'");
+  await browser.evaluate("window.__mock.back()");
+  await browser.waitFor("document.querySelector('#app')?.dataset.view === 'list'");
+  await browser.waitFor("window.__mock.storage.get('card:quick')?.text?.includes('速记一条')");
+  assert((await get("card:quick")).html.includes("速记一条"), "the card updates after the new note is saved");
+
+  // A data-item that names an existing note opens it directly (the page side of direct open).
+  await browser.navigate(`${server.url}/preview/page.html?demo=1&lang=zh&item=b`);
+  await browser.waitFor("document.querySelector('#app')?.dataset.view === 'note-view'");
+  assert(await browser.evaluate("new URLSearchParams(location.search).get('item') === 'b'"), "the page receives the note id as its item");
+  assert(await browser.evaluate("document.querySelector('#entries-view nt-markdown')?.getAttribute('text')?.includes('写周报')"), "a note id item opens that note directly");
+  await browser.evaluate("window.__mock.back()");
+  await browser.waitFor("document.querySelector('#app')?.dataset.view === 'list'");
+
+  // Reopening the same card button while the page is already open starts a new note again;
+  // a language change with the same item does not.
+  await browser.navigate(`${server.url}/preview/page.html?demo=1&lang=zh&item=new%3Aentries`);
+  await browser.waitFor("document.querySelector('#app')?.dataset.view === 'note-edit'");
+  await browser.evaluate("window.__mock.back()");
+  await browser.waitFor("document.querySelector('#app')?.dataset.view === 'list'");
+  await browser.evaluate("window.__mock.setContext({ item: 'new:entries' })");
+  await browser.waitFor("document.querySelector('#app')?.dataset.view === 'note-edit'");
+  assert(await browser.evaluate("document.querySelector('.entry-input.text-input') === null && document.querySelectorAll('.entry-input').length === 1"), "reopening the same card button starts a new entry note again");
+  await browser.evaluate("window.__mock.back()");
+  await browser.waitFor("document.querySelector('#app')?.dataset.view === 'list'");
+  const beforeLang = await count(".note-card");
+  await browser.evaluate("window.__mock.setContext({ language: 'en' })");
+  await browser.waitFor("document.querySelector('#search').placeholder === 'Search notes'");
+  await browser.wait(200);
+  assert((await view()) === "list" && (await count(".note-card")) === beforeLang, "a language change with the same item does not start another note");
+  await browser.evaluate("window.__mock.setContext({ language: 'zh' })");
+  await browser.waitFor("document.querySelector('#search').placeholder === '搜索便签'");
+
+  // A different card button while editing keeps the current note and shows the busy hint.
+  await browser.evaluate("window.__mock.setContext({ item: 'new:entries' })");
+  await browser.waitFor("document.querySelector('#app')?.dataset.view === 'note-edit'");
+  await setEntry(0, "正在写");
+  await browser.evaluate("window.__mock.setContext({ item: 'new:text' })");
+  await browser.waitFor("window.__mock.toasts.includes('先完成当前便签，再开始新的')");
+  assert(await browser.evaluate("document.querySelector('#app')?.dataset.view === 'note-edit' && document.querySelector('.entry-input').value === '正在写'"), "a different card button while editing keeps the current note");
+  await browser.evaluate("window.__mock.back()");
+  await browser.waitFor("document.querySelector('#app')?.dataset.view === 'note-view'");
+  await browser.evaluate("window.__mock.back()");
+  await browser.waitFor("document.querySelector('#app')?.dataset.view === 'list'");
+
+  // Older NextTodo (1.7/1.8) ignores data-open: the type buttons still arm through card.action,
+  // the card turns into a big button, and tapping the card opens that editor.
+  const beforeLegacy = await count(".note-card");
+  await browser.navigate(`${server.url}/preview/widget.html?lang=zh&legacy=1`);
   await browser.waitFor("document.querySelector('#quick-card')?.shadowRoot?.querySelector('.sn')");
   await browser.evaluate("document.querySelector('#quick-card').shadowRoot.querySelector('[data-action=\"new:text\"]').click()");
   await browser.waitFor("document.querySelector('#quick-card')?.shadowRoot?.querySelector('.sn-go')?.textContent.includes('新建整篇便签')");
@@ -753,24 +827,15 @@ try {
     "the big new-note button uses a neutral surface with primary text, not a primary-colour block",
   );
   assert(await browser.evaluate("JSON.parse(localStorage.getItem('sticky-preview-device:capture:armed')) === 'text'"), "the armed kind is stored on this device");
+  assert(
+    await browser.evaluate("(() => { const go = document.querySelector('#quick-card').shadowRoot.querySelector('.sn-go'); return go.getAttribute('data-open') === 'notes' && go.getAttribute('data-item') === 'new:text'; })()"),
+    "the armed big button also carries direct-open attributes for a newer host",
+  );
   await browser.evaluate("document.querySelector('#quick-card').shadowRoot.querySelector('[data-action=\"new:text\"]').click()");
   await browser.waitFor("!document.querySelector('#quick-card').shadowRoot.querySelector('.sn-go') && document.querySelector('#quick-card').shadowRoot.querySelectorAll('.sn-row').length > 0");
   assert(await browser.evaluate("localStorage.getItem('sticky-preview-device:capture:armed') === null"), "clicking the selected type again clears the armed kind");
   const normalAgain = await get("card:quick");
   assert(normalAgain.text.includes("买牛奶") && !normalAgain.html.includes("sn-go"), "cancelling brings the recent note list back");
-  await browser.evaluate("document.querySelector('#quick-card').shadowRoot.querySelector('[data-action=\"new:text\"]').click()");
-  await browser.waitFor("document.querySelector('#quick-card')?.shadowRoot?.querySelector('.sn-go')?.textContent.includes('新建整篇便签')");
-  await click("#quick-card");
-  await browser.waitFor("location.pathname === '/preview/page.html'");
-  await browser.waitFor("document.querySelector('#app')?.dataset.view === 'note-edit'");
-  assert(await browser.evaluate("document.querySelector('#overlay').hidden"), "the armed card opens the editor without another kind sheet");
-  assert(await browser.evaluate("document.querySelector('.entry-input.text-input') !== null"), "the free note button opens the free-note editor");
-  assert(await browser.evaluate("localStorage.getItem('sticky-preview-device:capture:armed') === null"), "the armed kind is consumed once");
-  await browser.evaluate("window.__mock.back()");
-  await browser.waitFor("document.querySelector('#app')?.dataset.view === 'list'");
-  assert((await count(".note-card")) === 4, "backing out of an empty free note leaves no note");
-  await browser.navigate(`${server.url}/preview/widget.html?lang=zh`);
-  await browser.waitFor("document.querySelector('#quick-card')?.shadowRoot?.querySelector('.sn')");
   await browser.evaluate("document.querySelector('#quick-card').shadowRoot.querySelector('[data-action=\"new:entries\"]').click()");
   await browser.waitFor("document.querySelector('#quick-card')?.shadowRoot?.querySelector('.sn-go')?.textContent.includes('新建条目便签')");
   const entryCard = await get("card:quick");
@@ -783,16 +848,13 @@ try {
   await click("#quick-card");
   await browser.waitFor("location.pathname === '/preview/page.html'");
   await browser.waitFor("document.querySelector('#app')?.dataset.view === 'note-edit'");
+  assert(await browser.evaluate("!new URLSearchParams(location.search).get('item')"), "an older host opens the card without an item");
   assert(await browser.evaluate("document.querySelector('#overlay').hidden"), "the armed card opens the entry editor without another kind sheet");
   assert((await count(".entry-input")) === 1 && (await browser.evaluate("document.querySelector('.entry-input.text-input') === null")), "the entry button opens the entry-note editor");
-  await setEntry(0, "速记一条");
-  await browser.waitFor("window.__mock.storage.keys().some((key) => key.startsWith('note:') && window.__mock.storage.get(key)?.text?.includes('速记一条'))");
-  await browser.evaluate("window.__mock.back()");
-  await browser.waitFor("document.querySelector('#app')?.dataset.view === 'note-view'");
+  assert(await browser.evaluate("localStorage.getItem('sticky-preview-device:capture:armed') === null"), "the armed kind is consumed once");
   await browser.evaluate("window.__mock.back()");
   await browser.waitFor("document.querySelector('#app')?.dataset.view === 'list'");
-  await browser.waitFor("window.__mock.storage.get('card:quick')?.text?.includes('速记一条')");
-  assert((await get("card:quick")).html.includes("速记一条"), "the card updates after the new note is saved");
+  assert((await count(".note-card")) === beforeLegacy, "backing out of an empty armed note leaves the notes list unchanged");
 
   // card.refresh rebuilds the card from storage.
   await browser.evaluate(`(async () => {
@@ -816,8 +878,9 @@ try {
   await browser.waitFor("window.__mock.storage.get('card:quick')?.title === 'Notes'");
   assert((await get("card:quick")).value === undefined, "the widget card switches to English");
 
-  // Preview-only theme presets: the big button follows the theme's neutral surface, not its primary container.
-  await browser.navigate(`${server.url}/preview/widget.html?lang=zh&theme=mint`);
+  // Preview-only theme presets: the armed big button (older-host flow) follows the theme's neutral surface,
+  // not its primary container.
+  await browser.navigate(`${server.url}/preview/widget.html?lang=zh&theme=mint&legacy=1`);
   await browser.waitFor("document.querySelector('#quick-card')?.shadowRoot?.querySelector('.sn')");
   assert(await browser.evaluate("document.documentElement.style.getPropertyValue('--nt-primary-container') === '#a5efd0'"), "the mint preview theme exposes its bright primary container");
   await browser.evaluate("document.querySelector('#quick-card').shadowRoot.querySelector('[data-action=\"new:entries\"]').click()");

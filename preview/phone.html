@@ -137,7 +137,7 @@
         const params = new URLSearchParams({ demo: "1", lang: lang.value, chrome: "1", theme: theme.value });
         if (dark.checked) params.set("dark", "1");
         if (view === "widget") {
-          hint.textContent = "这是手机桌面小组件的模拟预览：点卡片打开便签页；点卡片右上角的“条目”或“整篇”（按钮不能直接打开 App），列表会变成一个“新建条目便签”/“新建整篇便签”的大按钮，再点这个大按钮就直接进入对应编辑器。再点一次同一个类型按钮会取消，回到最近便签列表；不点类型直接点卡片也仍然打开便签列表。";
+          hint.textContent = "这是手机桌面小组件的模拟预览：点“条目”或“整篇”直接进入对应新建编辑器，点卡片空白处打开便签列表（NextTodo 1.9+）。勾选小组件页面的“模拟旧版”可查看 1.7/1.8 的两步回退。";
           const widget = new URLSearchParams({ lang: lang.value, theme: theme.value });
           if (dark.checked) widget.set("dark", "1");
           frame.src = `/preview/widget.html?${widget.toString()}`;

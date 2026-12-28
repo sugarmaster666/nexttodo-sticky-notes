@@ -126,6 +126,10 @@ let lastWriteAt = 0;
 let reloadToken = 0;
 let loading = false;
 let captureChecking = false;
+let startupLoaded = false;
+let pendingCardItem: string | null = null;
+let lastContextItem: string | undefined = nt.context.item;
+let lastContextShape = contextShape(nt.context);
 const savedOnce = new Set<string>();
 let cardTimer: number | undefined;
 let cardBusy = false;
@@ -1388,8 +1392,62 @@ function createNote(kind: NoteKind): void {
   openEditor(note.id, true);
 }
 
-/** The widget's + armed a new note. Open one only when the page is actually on screen, so a background
- * action on another device's card cannot surprise the user. */
+/** The card button item (NextTodo 1.9's `data-item`) for starting a new note of `kind`. */
+const newItem = (kind: NoteKind): string => `new:${kind}`;
+
+/** Everything in a context event but its item: a repeated card tap keeps this the same, while a
+ * language, theme or layout change does not. */
+function contextShape(context: typeof nt.context): string {
+  const copy: Record<string, unknown> = { ...context };
+  delete copy.item;
+  return JSON.stringify(copy);
+}
+
+/** A card button opened this page with an item, or was tapped again while the page is already open.
+ * `new:entries` / `new:text` start a new note of that kind; any other item is an existing note's id.
+ * Keep what the user is writing: a note with unsaved changes is never closed to make room. */
+function handleCardItem(item: string | undefined): void {
+  if (!item || loading) return;
+  if (item === newItem("entries") || item === newItem("text")) {
+    const kind: NoteKind = item === newItem("text") ? "text" : "entries";
+    if (editingId !== null) {
+      const current = editingNote();
+      // The same fresh note being edited again (or a repeated context event) is already open.
+      if (isNewNote && current?.kind === kind) return;
+      // Don't lose what is being written in another note; a note with nothing pending can be closed.
+      if (dirty || saving) {
+        showToast(S.captureBusy);
+        return;
+      }
+      closeEditorInternal(true);
+    }
+    if (selecting) stopSelecting();
+    setView("list");
+    createNote(kind);
+    return;
+  }
+  const note = notes.find((value) => value.id === item);
+  if (!note || note.deleted !== null) {
+    showToast(S.noteMissing);
+    return;
+  }
+  if (editingId === note.id) return;
+  if (editingId !== null) {
+    if (dirty || saving) {
+      showToast(S.captureBusy);
+      return;
+    }
+    closeEditorInternal(true);
+  }
+  if (selecting) stopSelecting();
+  setView("list");
+  openEditor(note.id, false);
+}
+
+/** The widget's type button armed a new note on NextTodo 1.7/1.8 (which only know `data-action`). Open
+ * one only when the page is actually on screen, so a background action on another device's card cannot
+ * surprise the user. On 1.9+ the card opens this page with `nt.context.item` instead, so a marker left
+ * over from an older version is dropped rather than starting a second note. */
 async function maybeStartCapture(): Promise<void> {
   if (loading || captureChecking) return;
   if (document.visibilityState !== "visible") return;
@@ -1397,6 +1455,7 @@ async function maybeStartCapture(): Promise<void> {
   try {
     const kind = await takeCapture();
     if (!kind) return;
+    if (nt.context.item) return;
     if (editingId !== null) {
       showToast(S.captureBusy);
       scheduleWidgetCards();
@@ -2459,6 +2518,12 @@ async function reload(): Promise<void> {
   render();
   refreshOpenTagList();
   void maybeStartCapture();
+  // The first load is also when a card button may have opened this page with `nt.context.item`.
+  const first = !startupLoaded;
+  startupLoaded = true;
+  const item = pendingCardItem ?? (first ? nt.context.item : null);
+  pendingCardItem = null;
+  if (item) handleCardItem(item);
 }
 
 function setView(next: "list" | "archive" | "trash"): void {
@@ -2600,8 +2665,8 @@ document.addEventListener("focusout", () => window.setTimeout(syncSoftKeyboard, 
 syncSoftKeyboard();
 
 nt.on("data", () => void reload());
-nt.on("context", () => {
-  lang = langOf(nt.context.language);
+nt.on("context", (context) => {
+  lang = langOf(context.language);
   S = dict(lang);
   applyStaticText();
   if (sheetBuilder && sheetTitleKey) {
@@ -2611,6 +2676,19 @@ nt.on("context", () => {
     refreshNoteBackLayers();
   }
   render();
+  // NextTodo 1.9 sends `context` again when the page is already open and its card button is tapped,
+  // with the same item; language/theme changes also send it. Handle an item only when it is new or
+  // nothing else changed, so changing the language never starts another note.
+  const shape = contextShape(context);
+  const sameShape = shape === lastContextShape;
+  const itemChanged = context.item !== lastContextItem;
+  lastContextShape = shape;
+  lastContextItem = context.item;
+  if (loading) {
+    if (context.item) pendingCardItem = context.item;
+    return;
+  }
+  if (context.item && (itemChanged || sameShape)) handleCardItem(context.item);
 });
 
 applyStaticText();
