@@ -259,9 +259,11 @@ try {
   await browser.evaluate(`[...document.querySelectorAll('.note-card')].find((el) => el.textContent.includes('只有标题')).click()`);
   await browser.waitFor(`document.querySelector('#app')?.dataset.view === "note-view"`);
   assert((await browser.evaluate("document.querySelector('#title-input').value")) === "只有标题", "the title-only note opens with its title");
+  const keyboardBeforePencil = await browser.evaluate("window.__mock.keyboardCalls");
   await click("#mode-btn");
   await browser.waitFor(`document.querySelector('#app')?.dataset.view === "note-edit"`);
   assert(await browser.evaluate("document.querySelector('#tag-picker').hidden === true && document.querySelector('#note-meta').hidden === true && document.querySelector('#editor-foot').hidden === true"), "edit mode hides the tag row, meta line and footer to leave room for the keyboard");
+  assert(await browser.evaluate(`window.__mock.keyboardCalls === ${keyboardBeforePencil}`), "entering edit mode with the pencil does not ask for the keyboard");
   assert(await browser.evaluate("!document.activeElement || !document.activeElement.classList.contains('entry-input')"), "entering edit mode with the pencil does not pop the keyboard by itself");
   await selectEntry(0, 0, 0);
   assert(await browser.evaluate("document.activeElement.classList.contains('entry-input') === true"), "tapping an entry focuses it");
@@ -743,7 +745,8 @@ try {
   await browser.evaluate("document.querySelector('#quick-card').shadowRoot.querySelector('[data-open=\"notes\"][data-item=\"new:text\"]').click()");
   await browser.waitFor("location.pathname === '/preview/page.html'");
   await browser.waitFor("document.querySelector('#app')?.dataset.view === 'note-edit'");
-  assert(await browser.evaluate("new URLSearchParams(location.search).get('item') === 'new:text'"), "the free note button passes new:text to the notes page");
+  assert(await browser.evaluate("window.__mock.keyboardCalls > 0"), "the free note button asks NextTodo to show the keyboard");
+  assert(await browser.evaluate("window.__mock.goCalls > 0 && new URLSearchParams(location.search).get('item') === null"), "the free note button consumes the card item and clears it from the page address");
   assert(await browser.evaluate("document.querySelector('#overlay').hidden"), "the free note button opens the editor without another kind sheet");
   assert(await browser.evaluate("document.querySelector('.entry-input.text-input') !== null"), "the free note button opens the free-note editor directly");
   assert(await browser.evaluate("localStorage.getItem('sticky-preview-device:capture:armed') === null"), "the direct-open button does not arm the older fallback marker");
@@ -751,11 +754,23 @@ try {
   await browser.waitFor("document.querySelector('#app')?.dataset.view === 'list'");
   assert((await count(".note-card")) === 4, "backing out of an empty free note leaves no note");
 
+  // Leaving the Notes tab and coming back remounts the page with the same address; the consumed
+  // card item must not open the new-note editor again.
+  const notesUrl = await browser.evaluate("location.href");
+  assert(!new URL(notesUrl).searchParams.has("item"), "the consumed card item is no longer in the Notes address");
+  await browser.navigate(`${server.url}/preview/page.html?demo=1&lang=zh`);
+  await browser.waitFor("document.querySelectorAll('.note-card').length === 4");
+  await browser.navigate(notesUrl);
+  await browser.waitFor("document.querySelectorAll('.note-card').length === 4");
+  assert((await view()) === "list", "returning to the Notes tab after backing out does not reopen the new-note editor");
+
   await browser.navigate(`${server.url}/preview/widget.html?lang=zh`);
   await browser.waitFor("document.querySelector('#quick-card')?.shadowRoot?.querySelector('.sn')");
   await browser.evaluate("document.querySelector('#quick-card').shadowRoot.querySelector('[data-open=\"notes\"][data-item=\"new:entries\"]').click()");
   await browser.waitFor("location.pathname === '/preview/page.html'");
   await browser.waitFor("document.querySelector('#app')?.dataset.view === 'note-edit'");
+  assert(await browser.evaluate("window.__mock.keyboardCalls > 0"), "the entry button asks NextTodo to show the keyboard");
+  assert(await browser.evaluate("window.__mock.goCalls > 0 && new URLSearchParams(location.search).get('item') === null"), "the entry button consumes the card item");
   assert(await browser.evaluate("document.querySelector('#overlay').hidden"), "the entry button opens the editor without another kind sheet");
   assert((await count(".entry-input")) === 1 && (await browser.evaluate("document.querySelector('.entry-input.text-input') === null")), "the entry button opens the entry-note editor directly");
   await setEntry(0, "速记一条");
@@ -770,7 +785,8 @@ try {
   // A data-item that names an existing note opens it directly (the page side of direct open).
   await browser.navigate(`${server.url}/preview/page.html?demo=1&lang=zh&item=b`);
   await browser.waitFor("document.querySelector('#app')?.dataset.view === 'note-view'");
-  assert(await browser.evaluate("new URLSearchParams(location.search).get('item') === 'b'"), "the page receives the note id as its item");
+  assert(await browser.evaluate("window.__mock.goCalls > 0 && new URLSearchParams(location.search).get('item') === null"), "the page consumes the note id item and clears it");
+  assert(await browser.evaluate("window.__mock.keyboardCalls === 0"), "opening an existing note does not ask for the keyboard");
   assert(await browser.evaluate("document.querySelector('#entries-view nt-markdown')?.getAttribute('text')?.includes('写周报')"), "a note id item opens that note directly");
   await browser.evaluate("window.__mock.back()");
   await browser.waitFor("document.querySelector('#app')?.dataset.view === 'list'");
@@ -790,7 +806,7 @@ try {
   await browser.evaluate("window.__mock.setContext({ language: 'en' })");
   await browser.waitFor("document.querySelector('#search').placeholder === 'Search notes'");
   await browser.wait(200);
-  assert((await view()) === "list" && (await count(".note-card")) === beforeLang, "a language change with the same item does not start another note");
+  assert((await view()) === "list" && (await count(".note-card")) === beforeLang, "a language change does not start another note");
   await browser.evaluate("window.__mock.setContext({ language: 'zh' })");
   await browser.waitFor("document.querySelector('#search').placeholder === '搜索便签'");
 
@@ -897,6 +913,22 @@ try {
   assert(await browser.evaluate("[...document.querySelectorAll('#theme option')].some((o) => o.value === 'mint' && o.textContent.includes('薄荷'))"), "the phone preview offers a theme picker");
   await browser.evaluate("(() => { const t = document.querySelector('#theme'); t.value = 'mint'; t.dispatchEvent(new Event('change', { bubbles: true })); return true; })()");
   assert(await browser.evaluate("document.querySelector('#frame').src.includes('theme=mint')"), "the phone preview passes the selected theme to the iframe");
+
+  // NextTodo waits up to 0.8 s for the phone's font with `display: block`; the page switches such
+  // faces to `swap` at once so its text is visible while the font loads.
+  const fontScript = await browser.send("Page.addScriptToEvaluateOnNewDocument", {
+    source: `
+      if (document.fonts) {
+        const face = new FontFace("PreviewBlockFont", "local('Arial')", { display: "block" });
+        document.fonts.add(face);
+        window.__previewBlockFace = face;
+      }
+    `,
+  });
+  await browser.navigate(`${server.url}/preview/page.html?demo=1&lang=zh`);
+  await browser.waitFor("document.querySelectorAll('.note-card').length > 0");
+  assert(await browser.evaluate("window.__previewBlockFace?.display === 'swap'"), "the page shows text at once instead of waiting for the phone font");
+  await browser.send("Page.removeScriptToEvaluateOnNewDocument", { identifier: fontScript.identifier });
 
   const errors = browser.errors.filter((line) => !line.includes("favicon"));
   assert(errors.length === 0, `no console or runtime errors${errors.length ? `: ${errors.join(" | ")}` : ""}`);

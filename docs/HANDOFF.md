@@ -7,7 +7,7 @@
 - 位置：`D:\dph_workspace\NextToDo插件开发\stickynote`
 - 仓库：https://github.com/sugarmaster666/nexttodo-sticky-notes
 - 插件名：**便签 / Sticky Notes**，作者 `sugarmaster666`
-- **当前最新 Release：v1.9.0**（`v1.9.0` tag 已在远端）：接入 NextTodo 1.9 的卡片 `data-open`/`data-item`，类型按钮直接打开新建编辑器；旧版 1.7/1.8 回退保留；开发依赖 `@nexttodo/plugin` 为 `^1.8.0`（npm 最新）；本地测试 188 项通过，`check --strict` 通过。
+- **当前最新 Release：v1.9.1**（`v1.9.1` tag 已在远端）：新建便签在 NextTodo 1.10+ 自动弹出输入法；卡片 item 用后清掉，后退切标签回来不再重开新建页；启动时把手机字体 `display:block` 改为 `swap`，缓解插件页文字隐去约 0.5 秒；旧版 1.7/1.8 回退保留；开发依赖 `@nexttodo/plugin` 为 `^1.10.0`；本地测试 196 项通过，`check --strict` 通过。
 - v1.8.2 修复：就绪大按钮不再用 `--nt-primary-container` 大色块（换主题会变成刺眼整块主色），改为 `--nt-surface-container` 中性底 + `--nt-outline-variant` 描边 + `--nt-primary` 文字；本地预览新增 `preview/theme.js` 和手机外框“主题”下拉（默认紫、翡翠绿、薄荷玻璃、海洋蓝、暖阳橙、粉紫，深浅色），用 `?theme=mint` 等查看。
 - v1.8.1 修复：真机 2×2 卡片内容宽约 115px，此前 `@container (max-width: 120px)` 会把“便签”标题隐藏；已改为 `max-width: 96px`（仅 1×1 隐藏）。大按钮去掉 + 圆圈，避免 2×2 下“新建条目便签/New free note”折行；本地预览按真机 2×2 用 144×166px + `container-type: inline-size`。
 - v1.8.0 新增：利用 NextTodo 1.7 的卡片 `html` 和卡片按钮，给 2×2 卡片右上角加“条目”“整篇”两个类型按钮；在 1.7/1.8 上点类型按钮由后台把对应类型就绪，列表变成“新建条目便签/新建整篇便签”的大按钮，再点卡片（大按钮）直接进入对应编辑器（最少 2 次点击）；再点一次同一个类型按钮取消回列表。**NextTodo 1.9 起支持 `data-open`/`data-item`**：点类型按钮直接打开对应新建编辑器，不再需要第二次点击；旧版回退继续保留。
@@ -15,8 +15,8 @@
 - 社区插件列表：已加入，PR https://github.com/JunieXD/nexttodo-plugins/pull/47 已自动合并；列表文件为 `plugins/sugarmaster666/nexttodo-sticky-notes.json`
 - 插件只使用自己的 `nt.storage`，权限为空，不读取/修改 NextTodo 的事项和文件夹
 - **“接下来”页面的随手记面板已在 v1.6.0 删除**（用户认为与 NextTodo 原 UI 冲突）。`plugin.json` 现在只有 `pages`（“便签”）、`background`、`cards`，没有 `panels`
-- `plugin.json` 版本已升到 `1.9.0`；发布流程见第 5 节。
-- NextTodo 本体最新 Release v1.7.1448 的插件 API 已是 1.9（含 `data-open`）；参考仓库 `_ref/NextTodo` 已 fetch 到 origin/main。
+- `main` 干净；发布流程见第 5 节。
+- NextTodo 本体最新 Release v1.8.1491 的插件 API 是 1.10（含 `showKeyboard`）；参考仓库 `_ref/NextTodo` 已 fetch 到 origin/main。
 
 参考仓库（同级 `_ref`）：
 
@@ -85,6 +85,7 @@
 - **主题适配**：就绪大按钮不要用 `--nt-primary-container` 大色块；用 `--nt-surface-container` 中性底 + `--nt-outline-variant` 1px 描边 + `--nt-primary` 文字，只有小的已选类型按钮使用主色实心。
 - 交互（**NextTodo 1.9+**）：
   - 点“条目”或“整篇”：元素同时带 `data-open="notes" data-item="new:entries"` / `new:text`（以及给旧版的 `data-action`）。1.9 直接打开便签页并带上 item，`src/main.ts` 的 `handleCardItem()` 在首次加载/`context` 事件里收到后，直接 `createNote(kind)` 打开对应新建编辑器，不需要第二次点击，也不再写 `capture:armed`。
+  - 处理完 item 后 `handleCardItem()` 的 `finally` 会调用 `clearHostItem()`：用 `nt.ui.go("page", { id: "notes" })` 把宿主 URL 里的 `?item=...` 清掉。否则手机切到别的标签再回来时，宿主按该地址重新挂载页面，又会打开新建编辑器。`nt.ui.go` 让当前 frame 保持挂载（frame key 不含 item），编辑器不会被关掉；它会给宿主历史 push 一条记录，Android 硬件返回不走历史，暂可接受。
   - `data-item` 为便签 id 时，`handleCardItem()` 也会直接打开那条便签（查看模式）；当前卡片没有给便签行加 `data-open`（行高 19px，不满足 32px 触控建议，点卡片仍打开列表），页面侧已支持，以后想做可直接加；便签不存在时提示 `noteMissing`。
   - 点卡片非按钮区域：打开便签页列表（无 item）。
   - 页面已经开着时再点卡片按钮：NextTodo 1.9 会再发 `context` 事件（item 相同）。`handleCardItem()` 会再执行：同类型的空新建便签已开着时不重复创建；正在编辑且有未保存内容时提示“先完成当前便签”，不丢内容；没有正在编辑的便签时再次新建/打开。普通语言/主题变化也会发 `context`，用 `contextShape()`（去掉 item 的 context JSON）区分，避免切语言时误触发新建；如果重开恰好和语言/主题变化同时发生，会被当成普通 context 变化（罕见，需要再点一次）。
@@ -101,6 +102,8 @@
 
 - 撤销按钮（向左转的箭头）可撤销工具栏操作和打字输入；连续打字约 900ms 合并为一步；视图里勾选复选框也进撤销栈
 - 工具栏输入通过 `programmaticInput` 避免把工具栏操作产生的 input 事件重复记入撤销栈
+- 新建便签（`createNote()` → `openEditor(fresh=true)`）打开后调用 `requestKeyboard()`：通过 `nt.ui.showKeyboard()`（NextTodo 1.10+）让 Android 自动弹出输入法；旧宿主没有该函数时安全跳过。点铅笔编辑已有便签（`enterEditMode`）仍不自动弹键盘。
+- 宿主 NextTodo 1.7.1448+ 会把手机自带字体以 `display: block` 加载，最多等 0.8 秒才换 `swap`（`apps/web/src/plugins/client.ts` 的 `FONTS_MS`，commit `d6907e6`），在 Android 自定义字体手机上打开插件页会让 iframe 内文字先隐去约 0.5 秒（宿主标题“便签”不隐去）。`src/main.ts` 启动时 `showTextBeforeFontsLoad()` 把 `display: block` 的 `FontFace` 改成 `swap`，让文字先用回退字体显示、字体好了再换；只改 `block` 的 face，不动主题字体。
 - 键盘弹出时：条目和整篇编辑页的底部格式工具栏都会**随键盘上浮**，但按钮做成 38px 紧凑高度；用户之前要求过这样（宿主底部导航插件改不了）
 - 搜索时键盘弹出会隐藏 `+`（`.kb-open #fab`）
 - 通过 `window.visualViewport` / `resize` + 当前焦点是否为文本框判断 `kb-open`；注意真机 WebView 行为，改这块后最好在真实 NextTodo/手机上验证
@@ -121,17 +124,17 @@
 | `src/capture.ts` | 设备本地的“新便签已就绪”类型标记（`entries`/`text`）：`armCapture`/`takeCapture`/`captureArmed`，用 `nt.device.storage` |
 | `cards.css` | 卡片 `html` 的样式：紧凑列表、颜色圆点、32×32 “条目”/“整篇”按钮、就绪大按钮（`sn-go`）、窄卡片隐藏标题；只用 `--nt-*` 变量 |
 | `index.html` | 页面骨架：`#bar`（搜索/选择栏/排序/标签/更多等）、`#list-view`（chips、grid、empty、选择操作栏）、`#editor-view`（tag-picker、meta、note-paper、entries、format-bar、editor-foot）、`#fab`、`#overlay` 弹层 |
-| `src/main.ts` | 主逻辑：渲染、编辑、撤销、标签、多选、拖拽、弹层、导入导出、键盘/视口监听；`handleCardItem`/`contextShape` 处理卡片 `data-item` 直达 |
+| `src/main.ts` | 主逻辑：渲染、编辑、撤销、标签、多选、拖拽、弹层、导入导出、键盘/视口监听；`handleCardItem`/`contextShape`/`clearHostItem` 处理卡片 `data-item` 直达并清掉宿主 item，`requestKeyboard` 调 `nt.ui.showKeyboard()`，`showTextBeforeFontsLoad` 缓解等字体的文字隐藏 |
 | `src/notes.ts` | 数据模型与存储：`Note`/`Tag`、`loadAll`/`saveNote`/`saveTag`、导入解析、`previewMarkdown`、`tagNameKey` 等 |
 | `src/widgets.ts` | 根据便签生成一张“便签”插件卡片：`title`/`text` 回退 + `html`（标题、“条目”/“整篇”按钮、最近标题、标签颜色圆点、就绪行）；类型按钮带 `data-open="notes"` 与 `data-item`，旧版回退保留 `data-action` |
 | `src/i18n.ts` | 中英文文案（`Strings` 类型保证两边键一致） |
 | `src/style.css` | 主页面样式，只用 `--nt-*` 变量，无固定颜色/圆角 |
 | `preview/build.mjs` | 从 `dist/plugin/index.html` 生成 `preview/page.html`，从 `dist/plugin/background.html` 生成 `preview/background.html`，注入 mock |
-| `preview/mock.js` | mock `nt`（storage、device.storage、ui、files、format.markdown 等）和示例数据；`page.html?item=...` 会填到 `nt.context.item`；`emit` 会等待异步监听器 |
+| `preview/mock.js` | mock `nt`（storage、device.storage、ui、files、format.markdown 等）和示例数据；`page.html?item=...` 会填到 `nt.context.item`；`nt.ui.showKeyboard`/`nt.ui.go` 会记到 `keyboardCalls`/`goCalls` 并更新 URL/context；`emit` 会等待异步监听器 |
 | `preview/theme.js` | 预览主题预设（默认紫、翡翠绿、薄荷玻璃、海洋蓝、暖阳橙、粉紫，含浅/深色）；`?theme=mint&dark=1` 通过 `--nt-*` 设置变量，`phone.html` 的主题下拉也用这份 |
 | `preview/components.js` | mock `nt-button`、`nt-icon`、`nt-empty`、`nt-markdown` 等 |
 | `preview/serve.mjs` | 本地预览 HTTP 服务（默认 127.0.0.1:5173） |
-| `preview/test.mjs` | headless Chrome 功能测试（当前 188 项，含卡片发布、颜色排序、1.9 `data-open` 直达编辑器、便签 id item 打开便签、旧版就绪大按钮与取消切换、重复点同一 item、切语言不误触发、2×2 标题、中性大按钮、主题切换、`card.action`/`card.refresh` 预览） |
+| `preview/test.mjs` | headless Chrome 功能测试（当前 196 项，含卡片发布、颜色排序、1.9 `data-open` 直达编辑器、item 消费后清地址/切标签回来不重开、`showKeyboard` 调用、旧版就绪大按钮与取消切换、重复点同一 item、切语言不误触发、字体 `display:block` 改 `swap`、2×2 标题、中性大按钮、主题切换、`card.action`/`card.refresh` 预览） |
 | `preview/shots.mjs` | 生成根目录 5 张打包截图 + `preview/out/` 布局/主题截图 |
 | `preview/widget.html` | 模拟手机桌面“插件卡片”小组件：shadow root + `cards.css` 画 `card:quick` 的 `html`；默认按 1.9 处理 `[data-open]`（带 `item` 打开 `page.html`），勾选“模拟旧版”或 `?legacy=1` 时只处理 `[data-action]`，通过隐藏的 `preview/background.html` 跑真实后台 `card.action`/`card.refresh` |
 | `preview/cdp.mjs` | 启动 Chrome/Edge CDP 与本地服务器 |
@@ -146,10 +149,11 @@
 - `openTagSheet`、`submitTagForm`、`buildTagSheet`、`fillTagList`、`refreshOpenTagList`：标签面板
 - `openSheet`、`buildKindSheet`、`convertKind`：通用弹层/新建类型/类型转换
 - `undoEdit`、`rememberTypingUndo`、`editLines`：撤销与工具栏
-- `syncSoftKeyboard`、`refitActiveEntry`：键盘/视口
+- `syncSoftKeyboard`、`refitActiveEntry`、`requestKeyboard`：键盘/视口；`requestKeyboard` 在新便签编辑器打开后调用 `nt.ui.showKeyboard()`（1.10+）
 - `reload`、`mergeImport`：远端变化合并、导入
-- `handleCardItem`、`contextShape`、`newItem`：处理 NextTodo 1.9 卡片按钮带来的 `nt.context.item`（`new:entries`/`new:text` 新建对应类型便签，其他值为便签 id 直接打开）；用去掉 `item` 的 context JSON 区分“再次点卡片”和普通语言/主题变化；有未保存内容时只提示，不丢内容
+- `handleCardItem`、`handleCardItemNow`、`clearHostItem`、`contextShape`、`newItem`：处理 NextTodo 1.9 卡片按钮带来的 `nt.context.item`（`new:entries`/`new:text` 新建对应类型便签，其他值为便签 id 直接打开）；用去掉 `item` 的 context JSON 区分“再次点卡片”和普通语言/主题变化；有未保存内容时只提示，不丢内容；处理完用 `nt.ui.go("page", {id:"notes"})` 清掉宿主 URL 里的 item
 - `maybeStartCapture`：旧版（1.7/1.8）页面可见/获得焦点时消费 `capture:armed` 的类型；若 `nt.context.item` 已存在则只清掉旧标记，不再新建第二个
+- `showTextBeforeFontsLoad`：启动时把宿主用 `display: block` 加载的手机字体改为 `swap`，避免插件页文字先隐去半秒
 
 ## 5. 本地预览、测试与发布
 
@@ -176,7 +180,7 @@ npm run dev         # NextTodo 开发者模式服务，http://127.0.0.1:5174/
 ```powershell
 npm run build
 node preview/build.mjs
-node preview/test.mjs        # 当前 188 项
+node preview/test.mjs        # 当前 196 项
 npm run check -- --strict
 node preview/shots.mjs       # 重新生成根目录 5 张截图和 preview/out
 ```
@@ -207,10 +211,12 @@ node preview/shots.mjs       # 重新生成根目录 5 张截图和 preview/out
 - 标签列表不要再被 flex 压扁；`.tag-list { flex: none; }`、`.sheet-body { min-height: 0; }`
 - “接下来”面板已移除，不要擅自加回面板；用户明确觉得和原 UI 冲突
 - 本次没有接入图片/附件；平台限制每个插件 1 MB，用户问过，这是平台上限，插件无法提高
-- 手机小组件用 NextTodo 的“插件卡片”，不要试图在插件里画原生桌面小组件。**NextTodo 1.9 起**用 `data-open="notes"` + `data-item="new:entries"|"new:text"` 让类型按钮直接打开对应新建编辑器；**旧版 1.7/1.8** 不认 `data-open`，保留 `data-action` → 后台 `capture:armed` → 就绪大按钮 → 再点卡片的回退，并且 armed 状态下类型按钮故意不带 `data-open`，这样在 1.9 上遇到旧标记也能取消/切换。再点一次同一个类型按钮要能取消回列表，不要做成只能进不能退。不要做假输入框；输入法仍由 Android 系统决定（WebView 不会因脚本 focus 自动弹出）。
+- 手机小组件用 NextTodo 的“插件卡片”，不要试图在插件里画原生桌面小组件。**NextTodo 1.9 起**用 `data-open="notes"` + `data-item="new:entries"|"new:text"` 让类型按钮直接打开对应新建编辑器；**旧版 1.7/1.8** 不认 `data-open`，保留 `data-action` → 后台 `capture:armed` → 就绪大按钮 → 再点卡片的回退，并且 armed 状态下类型按钮故意不带 `data-open`，这样在 1.9 上遇到旧标记也能取消/切换。再点一次同一个类型按钮要能取消回列表，不要做成只能进不能退。不要做假输入框；NextTodo 1.10+ 的新建便签用 `nt.ui.showKeyboard()` 自动弹出输入法，旧版仍由 Android 系统决定（WebView 不会因脚本 focus 自动弹出）。
+- 卡片 `data-item` 是一次性动作：处理完必须 `nt.ui.go("page", { id: "notes" })` 清掉宿主 URL 里的 `item`，否则手机切标签回来重新挂载同一地址会再次打开新建页；不要只靠 `contextShape` 去重。
+- 插件页文字先隐去约 0.5 秒是宿主 1.7.1448+ 等手机字体的行为（`client.ts` 的 `FONTS_MS=800`，`display:block`）；启动时把 `block` 改 `swap` 是当前缓解，若宿主以后修复可移除。
 - 早期（v1.7.0 及以前）卡片没有按钮，只能整张卡片打开发布插件的第一个页面；用户当时决定做成纯快捷入口：2×2、左上角小标题“便签”+ 5 行带标签颜色圆点的最近标题、不写引导语、不加顶部快速输入栏。v1.8.0 保留这些视觉决定，只新增右上角“条目”“整篇”两个类型按钮和就绪状态；“便签”仍不要用 `value` 大字：卡片标题位必填且在小字之上，用 `value` 会把标题顶到下面且无法真正置顶；保持小标题在左上角最接近原生“接下来”
 - 后台按钮处理函数不能调用 `nt.ui.go`、`quickAdd`、`confirm`、`choose` 等需要界面的 API；`card.action`/`card.refresh` 的写操作必须放在返回的 Promise 里（NextTodo 最多等 8 秒），不要留给 `setTimeout`。App 未打开时后台可能被临时加载，所以不能假设页面或定时器还在。
-- `plugin.json` 的 `api` 设为 `1.5`：`cards` 配置最低需要 1.5；官方指南说明只为卡片按钮不用把 `api` 提到 1.7/1.9，旧版会退化（1.5 只画 `title/text`，1.6 画 `html` 但按钮不生效，1.7/1.8 认 `data-action`，1.9 起认 `data-open`）。`card.action`/`card.refresh` 只在 1.7 起触发，`data-open` 需要 1.9+。
+- `plugin.json` 的 `api` 设为 `1.5`：`cards` 配置最低需要 1.5；官方指南说明只为卡片按钮不用把 `api` 提到 1.7/1.9，旧版会退化（1.5 只画 `title/text`，1.6 画 `html` 但按钮不生效，1.7/1.8 认 `data-action`，1.9 起认 `data-open`）。`card.action`/`card.refresh` 只在 1.7 起触发，`data-open` 需要 1.9+，`nt.ui.showKeyboard` 需要 1.10+；`requestKeyboard()` 已做存在性判断，旧宿主安全跳过，因此 `api` 不用提到 1.10。
 - 卡片 `html` 最多 16KB（当前约 1-2KB）、`cards.css` 最多 8KB（当前约 2KB）；按钮至少 32×32，不能依赖动画或脚本，不能加载网络资源；样式只用 `--nt-*` 变量。
 - 2×2 卡片内容宽约 115px，不要用 120px 阈值隐藏标题（`@container (max-width: 96px)` 只照顾 1×1）；预览按 144×166px 模拟真机 2×2。
 - 就绪大按钮不要用 `--nt-primary-container`/主色实心大块；用中性 `--nt-surface-container` + `--nt-outline-variant` 描边 + `--nt-primary` 文字，换主题时才不会突兀。
@@ -224,7 +230,8 @@ node preview/shots.mjs       # 重新生成根目录 5 张截图和 preview/out
 - 小组件需要较新的 NextTodo（支持 `nt.cards` / 接口 1.5 的“插件卡片”）；旧版上插件照常使用，只是不发布卡片。卡片的排版由 NextTodo 决定（标题、大字、说明、可选进度），2×2 时内容会按尺寸截断
 - 小组件卡片按钮在 1.7/1.8 只能回调后台（`data-action`），不能打开输入界面、页面、确认框或选择面板；用户还要再点一次卡片才进入编辑器。NextTodo 1.9 起 `data-open`/`data-item` 可直接打开插件页面（Android 小组件、桌面菜单栏/桌面小组件、其他插件页面；鸿蒙 1.9 起也支持），本插件已用它在 1.9+ 一键打开新建编辑器；1.5/1.6 上按钮不生效。
 - `card.action`/`card.refresh` 后台在 App 未打开时可能被临时加载，必须在 8 秒内完成；当前 `putCard()` 会 `loadAll()` 读取全部便签，便签特别多时注意耗时（先观察真机，必要时再做最近便签缓存）。
-- 从卡片按钮/旧版就绪后打开新建便签编辑器时，页面已经 `focus()` 并设置光标在 textarea 里，但 **Android 输入法不会自动弹出**，用户还得再点一次输入框：Android WebView 脚本 focus 拉起不了 IME；NextTodo 自己的快速添加/搜索是 focus 后调原生 `NextTodo.showKeyboard()`（`NextTodoPlugin.kt`：`page.requestFocus()` + `insetsController.show(ime())`），插件 frame 不能用原生桥，`nt` 也没暴露这个接口。已在 issue #77 下补充 `nt.ui.showKeyboard()` 需求（https://github.com/JunieXD/NextTodo/issues/77#issuecomment-8119741889）；不要用假事件/合成点击去骗键盘。
+- NextTodo 1.10+ 已提供 `nt.ui.showKeyboard()`（本体 issue #77 评论里的需求已实现）；本插件在新建便签编辑器打开后调用，Android 上应自动弹出输入法。旧版 NextTodo（1.9 及以前）没有该接口，仍需再点一下输入框；点铅笔编辑已有便签仍不自动弹（设计如此）。不要用假事件/合成点击去骗键盘。
+- 宿主 NextTodo 1.7.1448+ 在 Android 自定义字体手机上打开插件页时，iframe 内文字会先隐去约 0.5 秒（`client.ts` 的 `FONTS_MS=800`，`display:block`）；插件启动时已把这类 face 改成 `swap` 缓解。宿主标题“便签”不在 iframe 内，所以不会隐去。若以后仍出现，先检查宿主是否又改了字体加载方式。
 - `npm run preview` 是“构建后静态服务”，改代码后需要重新构建并刷新；想要自动刷新用 `npm run dev` + NextTodo 开发者模式
 - 旧数据同名标签合并在内存完成，隐藏的重复 key 未删除（见标签节）
 - 工具栏按钮按用户要求压缩到 38px 高，低于一般 44px 触控建议；这是用户反复要求的视觉取舍，不要擅自改大，除非用户提出

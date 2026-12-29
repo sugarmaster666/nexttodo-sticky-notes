@@ -187,6 +187,8 @@
     nextImportFiles: [],
     nextChoose: null,
     confirmResult: undefined,
+    keyboardCalls: 0,
+    goCalls: 0,
     seedDemo,
     emit,
     back() {
@@ -374,6 +376,19 @@
           return choice;
         }
         return null;
+      },
+      async showKeyboard() {
+        mock.keyboardCalls += 1;
+      },
+      async go(page, options = {}) {
+        if (page !== "page" || options?.id !== "notes") return;
+        mock.goCalls += 1;
+        const next = new URLSearchParams(location.search);
+        if (options.item) next.set("item", options.item);
+        else next.delete("item");
+        const query = next.toString();
+        history.replaceState(null, "", `${location.pathname}${query ? `?${query}` : ""}`);
+        mock.setContext({ item: options.item || undefined });
       },
     },
     files: {

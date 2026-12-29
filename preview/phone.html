@@ -113,6 +113,7 @@
         </select>
       </label>
       <button id="reload" type="button">刷新</button>
+      <button id="return-tab" type="button">模拟切标签回来</button>
     </header>
     <div class="hint" id="hint">需要触摸手势（长按拖拽、多选）时，可在电脑浏览器开发者工具里开启设备触摸模拟；测试脚本本身按手机触屏事件运行。</div>
     <iframe id="frame" title="便签手机预览"></iframe>
@@ -123,6 +124,7 @@
       const theme = document.querySelector("#theme");
       const lang = document.querySelector("#lang");
       const reload = document.querySelector("#reload");
+      const returnTab = document.querySelector("#return-tab");
       const hint = document.querySelector("#hint");
       let view = "list";
       for (const [id, preset] of Object.entries(window.__previewThemes ?? {})) {
@@ -137,7 +139,7 @@
         const params = new URLSearchParams({ demo: "1", lang: lang.value, chrome: "1", theme: theme.value });
         if (dark.checked) params.set("dark", "1");
         if (view === "widget") {
-          hint.textContent = "这是手机桌面小组件的模拟预览：点“条目”或“整篇”直接进入对应新建编辑器，点卡片空白处打开便签列表（NextTodo 1.9+）。勾选小组件页面的“模拟旧版”可查看 1.7/1.8 的两步回退。";
+          hint.textContent = "这是手机桌面小组件的模拟预览：点“条目”或“整篇”直接进入对应新建编辑器，点卡片空白处打开便签列表（NextTodo 1.9+）。从卡片新建后返回列表，再点顶部“模拟切标签回来”，确认不会又跳进新建页。勾选小组件页面的“模拟旧版”可查看 1.7/1.8 的两步回退。";
           const widget = new URLSearchParams({ lang: lang.value, theme: theme.value });
           if (dark.checked) widget.set("dark", "1");
           frame.src = `/preview/widget.html?${widget.toString()}`;
@@ -160,6 +162,17 @@
       theme.addEventListener("change", render);
       lang.addEventListener("change", render);
       reload.addEventListener("click", render);
+      returnTab.addEventListener("click", () => {
+        const current = frame.contentWindow?.location.href ?? frame.src;
+        const away = new URL("/preview/page.html", location.origin);
+        away.searchParams.set("demo", "1");
+        away.searchParams.set("lang", lang.value);
+        away.searchParams.set("chrome", "1");
+        frame.src = away.toString();
+        window.setTimeout(() => {
+          frame.src = current;
+        }, 200);
+      });
       render();
     </script>
   </body>

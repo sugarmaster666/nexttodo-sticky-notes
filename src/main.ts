@@ -29,6 +29,18 @@ import { colorName, dict, fmt, langOf, type Lang, type Strings } from "./i18n";
 import { buildWidgetCard } from "./widgets";
 import { takeCapture } from "./capture";
 
+/* NextTodo 1.7.1448+ loads the phone's own font with `display: block` and only changes it to `swap` after 0.8 s.
+ * On a phone with a custom font that leaves all plugin text invisible for half a second every time the page is
+ * opened. Show it in the fallback font at once and let it swap when the phone's font is ready, as before that
+ * host change. Only faces the host marked `block` are touched; theme fonts keep their own display. */
+function showTextBeforeFontsLoad(): void {
+  document.fonts.forEach((face) => {
+    if (face.display === "block") face.display = "swap";
+  });
+}
+showTextBeforeFontsLoad();
+requestAnimationFrame(showTextBeforeFontsLoad);
+
 const $ = <T extends Element = HTMLElement>(selector: string): T => {
   const found = document.querySelector<T>(selector);
   if (!found) throw new Error(`Missing element: ${selector}`);
@@ -163,6 +175,14 @@ let programmaticInput = false;
 
 function showToast(message: string): void {
   void nt.ui.toast(message);
+}
+
+/** Asks NextTodo to raise Android's keyboard for the field just focused (API 1.10+). Older hosts have no
+ * such call: the field is still focused, the WebView just keeps the keyboard down. */
+function requestKeyboard(): void {
+  const keyboard = (nt.ui as { showKeyboard?: () => Promise<void> }).showKeyboard;
+  if (typeof keyboard !== "function") return;
+  void keyboard.call(nt.ui).catch(() => {});
 }
 
 function errorCode(error: unknown): string | undefined {
@@ -845,6 +865,7 @@ function openEditor(id: string, fresh = false): void {
     });
   }
   render();
+  if (fresh && noteMode === "edit") requestKeyboard();
   if (note.deleted === null) {
     requestAnimationFrame(() => {
       if (editingId !== id) return;
@@ -1403,11 +1424,28 @@ function contextShape(context: typeof nt.context): string {
   return JSON.stringify(copy);
 }
 
-/** A card button opened this page with an item, or was tapped again while the page is already open.
- * `new:entries` / `new:text` start a new note of that kind; any other item is an existing note's id.
- * Keep what the user is writing: a note with unsaved changes is never closed to make room. */
+/** Tells NextTodo the card item has been used. The page address keeps `?item=...`, so without this,
+ * switching tabs and coming back (which remounts the page with that address) would open the same
+ * new-note editor again. Navigating to this page without an item keeps the frame mounted, so the
+ * editor stays as it is. */
+function clearHostItem(): void {
+  if (!nt.context.item) return;
+  void nt.ui.go("page", { id: "notes" }).catch(() => {});
+}
+
+/** A card button opened this page with an item, or was tapped again while the page is already open. */
 function handleCardItem(item: string | undefined): void {
   if (!item || loading) return;
+  try {
+    handleCardItemNow(item);
+  } finally {
+    clearHostItem();
+  }
+}
+
+/** `new:entries` / `new:text` start a new note of that kind; any other item is an existing note's id.
+ * Keep what the user is writing: a note with unsaved changes is never closed to make room. */
+function handleCardItemNow(item: string): void {
   if (item === newItem("entries") || item === newItem("text")) {
     const kind: NoteKind = item === newItem("text") ? "text" : "entries";
     if (editingId !== null) {
