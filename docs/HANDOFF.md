@@ -7,7 +7,7 @@
 - 位置：`D:\dph_workspace\NextToDo插件开发\stickynote`
 - 仓库：https://github.com/sugarmaster666/nexttodo-sticky-notes
 - 插件名：**便签 / Sticky Notes**，作者 `sugarmaster666`
-- **当前最新 Release：v1.9.1**（`v1.9.1` tag 已在远端）：新建便签在 NextTodo 1.10+ 自动弹出输入法；卡片 item 用后清掉，后退切标签回来不再重开新建页；启动时把手机字体 `display:block` 改为 `swap`，缓解插件页文字隐去约 0.5 秒；旧版 1.7/1.8 回退保留；开发依赖 `@nexttodo/plugin` 为 `^1.10.0`；本地测试 196 项通过，`check --strict` 通过。
+- **当前版本：v1.10.0**（`v1.10.0` tag 随本次发布推送）：修复 NextTodo 新版（v1.9.1528 / API 1.11）聚焦 iframe 后输入框失焦、键盘弹出但无光标的问题（`requestKeyboard(field)` 在宿主聚焦 frame 后重新聚焦原输入框并恢复选区）；标签支持自定义 `#rrggbb` 颜色和“默认”无色，新增颜色选择器（SV 方块 + 色相条 + 十六进制），标签管理改为先搜索/列表、再打开表单，便签顶部只显示当前标签并点开选择/新建面板，卡片/筛选条/标签行都按标签色着色；新增多选分享和单条分享（分享内容与“复制文本”相同，完成后退出多选），以及用 `nt.device.storage` 记住列表的筛选、排序和滚动位置（NextTodo 仍会重建插件页，但回来时状态恢复）；修复首次发布卡片引发宿主 `data` 事件导致的二次重画；开发依赖 `@nexttodo/plugin` 为 `^1.11.0`；本地测试 211 项通过。
 - v1.8.2 修复：就绪大按钮不再用 `--nt-primary-container` 大色块（换主题会变成刺眼整块主色），改为 `--nt-surface-container` 中性底 + `--nt-outline-variant` 描边 + `--nt-primary` 文字；本地预览新增 `preview/theme.js` 和手机外框“主题”下拉（默认紫、翡翠绿、薄荷玻璃、海洋蓝、暖阳橙、粉紫，深浅色），用 `?theme=mint` 等查看。
 - v1.8.1 修复：真机 2×2 卡片内容宽约 115px，此前 `@container (max-width: 120px)` 会把“便签”标题隐藏；已改为 `max-width: 96px`（仅 1×1 隐藏）。大按钮去掉 + 圆圈，避免 2×2 下“新建条目便签/New free note”折行；本地预览按真机 2×2 用 144×166px + `container-type: inline-size`。
 - v1.8.0 新增：利用 NextTodo 1.7 的卡片 `html` 和卡片按钮，给 2×2 卡片右上角加“条目”“整篇”两个类型按钮；在 1.7/1.8 上点类型按钮由后台把对应类型就绪，列表变成“新建条目便签/新建整篇便签”的大按钮，再点卡片（大按钮）直接进入对应编辑器（最少 2 次点击）；再点一次同一个类型按钮取消回列表。**NextTodo 1.9 起支持 `data-open`/`data-item`**：点类型按钮直接打开对应新建编辑器，不再需要第二次点击；旧版回退继续保留。
@@ -15,8 +15,8 @@
 - 社区插件列表：已加入，PR https://github.com/JunieXD/nexttodo-plugins/pull/47 已自动合并；列表文件为 `plugins/sugarmaster666/nexttodo-sticky-notes.json`
 - 插件只使用自己的 `nt.storage`，权限为空，不读取/修改 NextTodo 的事项和文件夹
 - **“接下来”页面的随手记面板已在 v1.6.0 删除**（用户认为与 NextTodo 原 UI 冲突）。`plugin.json` 现在只有 `pages`（“便签”）、`background`、`cards`，没有 `panels`
-- `main` 干净；发布流程见第 5 节。
-- NextTodo 本体最新 Release v1.8.1491 的插件 API 是 1.10（含 `showKeyboard`）；参考仓库 `_ref/NextTodo` 已 fetch 到 origin/main。
+- 发布流程见第 5 节。
+- NextTodo 本体最新 Release v1.9.1528 的插件 API 是 1.11（含 `showKeyboard` 与聚焦 iframe 的修复）；参考仓库 `_ref/NextTodo` 已 fetch 到 origin/main（d53f81d）。
 
 参考仓库（同级 `_ref`）：
 
@@ -43,11 +43,14 @@
 - 卡片：固定高度，标题最多两行（标题不参与 flex 压缩），Markdown 正文预览、底部只显示**修改时间**（无“修改”字样）、置顶标记、标签名和圆点在右侧
 - 排序：主列表右上角排序按钮，可选按**修改时间、创建时间、标签颜色**；默认修改时间倒序，**便签墙中置顶便签始终排最前**；归档和回收站仍按各自时间排序
 - 多选：长按卡片（约 500ms）或 `… → 多选`；顶部显示“已选 N 项 / 全选 / 取消全选 / X”；底部按页面提供批量操作：
-  - 便签墙：置顶/取消置顶、标签、归档、删除（移到回收站）
-  - 归档：标签、取消归档、删除
+  - 便签墙：置顶/取消置顶、标签、分享、归档、删除（移到回收站）
+  - 归档：标签、分享、取消归档、删除
   - 回收站：恢复、彻底删除（带确认）
+  - 分享调用 `nt.device.share`，内容与单条“复制文本”一致（正文，不含标题；多条用空行分隔）；不可用时退回复制；完成后自动退出多选
 - 新建便签：点 `+` 先弹选择面板：**条目便签** 或 **整篇便签**
-- 便签详情 `…` 菜单：归档/取消归档、复制文本、转为整篇/条目便签、移到回收站；回收站内有恢复/彻底删除
+- 便签详情 `…` 菜单：归档/取消归档、复制文本、分享、转为整篇/条目便签、移到回收站；回收站内有恢复/彻底删除
+- 列表状态：`nt.device.storage` 的 `ui:list` 保存按设备上的 `{filter, sort, scroll}`；`loadListUi()` 启动时读取，`setView("list")` 和首次 `reload()` 后恢复滚动；NextTodo 切页重建插件页的行为没变，插件只恢复状态。切换归档/回收站不会覆盖已保存的便签墙筛选；改筛选会回到列表顶部。
+- `reload()` 在非编辑、没有待处理卡片 item 且 `notes`/`tags` 未变化时直接返回，不再重画：插件首次发布小组件卡片会改变 `plugin_cards`，宿主因此发 `data` 事件，旧逻辑会再跑一遍 `reload()`/`render()`，在电脑上看起来像刷新了两次。宿主的 `data` 事件本身就包含 `plugin_data`/`plugin_cards` 变化。
 
 ### 两种便签类型
 
@@ -66,12 +69,13 @@
 
 ### 标签
 
-- 点右上角标签图标或 `+ 标签` 打开标签面板
-- 打开时**不自动选颜色、不自动聚焦输入框**；先点颜色，再点名称输入
-- 加粗强调：名称比较使用 `tagNameKey()`（NFKC、合并多余空格、忽略大小写）**禁止重名**
-- 回车或“添加”后**留在标签面板**，清空输入和颜色，不自动开始命名下一个
-- 标签列表全部显示并可滚动（`.tag-list { flex: none }` + `.sheet-body { min-height: 0; }`）
-- 同一张便签一个标签；标签颜色只用于卡片着色，便签内部使用默认底色，不再跟随标签色
+- 便签顶部只显示当前标签（没有时显示“未分类”），点它打开**标签选择面板**：搜索、点标签立即换上、输入新名字出现“新建‘…’”行；点新建行进入颜色表单，保存后新标签直接贴到当前便签。
+- 右上角标签图标和筛选条末尾的 `+ 标签` 打开**标签管理面板**：搜索、新建标签、点一行编辑名称/颜色、表单内删除。打开面板本身不弹键盘；点“新建标签”或搜索新名字后打开表单时自动聚焦名称输入框。
+- 颜色支持：14 个 NextTodo 预设色、“默认”（`color: null`，主题默认圆点/无色）和“自定义” `#rrggbb`。自定义面板沿用本体的交互：SV 方块 + 色相条 + 十六进制输入（`src/picker.ts`）；新建默认选“默认”，可直接添加。
+- 名称比较使用 `tagNameKey()`（NFKC、合并多余空格、忽略大小写）**禁止重名**；回车或“添加”保存后回到列表，不再自动开始命名下一个。
+- 标签列表全部显示并可滚动（`.tag-list { flex: none }` + `.sheet-body { min-height: 0; }`）；行是整宽按钮，`border-radius: 0` 由 `.tag-list` 统一裁圆角。
+- 同一张便签一个标签；标签颜色用于卡片整体着色、卡片右下角标签胶囊、筛选条、便签顶部标签胶囊和标签列表圆点，便签内部仍使用默认底色（用户明确不要内部跟随标签色）。
+- 数据：`Tag.color` 为 `TagColor | null`（预设名或 `#rrggbb`）；旧数据缺失/非法颜色按“默认”读入；导出/导入保留自定义颜色；按颜色排序时预设色按 NextTodo 调色板顺序，自定义色按色相排在其后，无颜色最后。
 - `loadAll()` 会把旧数据里归一化后同名的标签合并（保留最早的一个），便签引用自动指向保留的标签；`mergeImport()` 导入时也按名称映射，避免导入产生重名
 - 已知小遗留：被合并的重复标签 key 仍在 storage 里；若以后删除/重命名保留的标签，隐藏的旧 key 可能在下次加载时“复活”，后续可考虑在做标签编辑时清理同名的隐藏标签
 
@@ -102,7 +106,7 @@
 
 - 撤销按钮（向左转的箭头）可撤销工具栏操作和打字输入；连续打字约 900ms 合并为一步；视图里勾选复选框也进撤销栈
 - 工具栏输入通过 `programmaticInput` 避免把工具栏操作产生的 input 事件重复记入撤销栈
-- 新建便签（`createNote()` → `openEditor(fresh=true)`）打开后调用 `requestKeyboard()`：通过 `nt.ui.showKeyboard()`（NextTodo 1.10+）让 Android 自动弹出输入法；旧宿主没有该函数时安全跳过。点铅笔编辑已有便签（`enterEditMode`）仍不自动弹键盘。
+- 新建便签（`createNote()` → `openEditor(fresh=true)`）打开后调用 `requestKeyboard(field)`：通过 `nt.ui.showKeyboard()`（NextTodo 1.10+）让 Android 自动弹出输入法；旧宿主没有该函数时安全跳过。NextTodo 新版 `ui.showKeyboard` 会先 `frame.focus()` 再弹键盘，这可能让 iframe 内刚聚焦的输入框失焦（键盘弹出但无光标）；插件在调用后逐帧等待 frame 获得焦点，重新聚焦 `field` 并恢复选区，宿主 Promise 完成后再兜底一次。点铅笔编辑已有便签（`enterEditMode`）仍不自动弹键盘。
 - 宿主 NextTodo 1.7.1448+ 会把手机自带字体以 `display: block` 加载，最多等 0.8 秒才换 `swap`（`apps/web/src/plugins/client.ts` 的 `FONTS_MS`，commit `d6907e6`），在 Android 自定义字体手机上打开插件页会让 iframe 内文字先隐去约 0.5 秒（宿主标题“便签”不隐去）。`src/main.ts` 启动时 `showTextBeforeFontsLoad()` 把 `display: block` 的 `FontFace` 改成 `swap`，让文字先用回退字体显示、字体好了再换；只改 `block` 的 face，不动主题字体。
 - 键盘弹出时：条目和整篇编辑页的底部格式工具栏都会**随键盘上浮**，但按钮做成 38px 紧凑高度；用户之前要求过这样（宿主底部导航插件改不了）
 - 搜索时键盘弹出会隐藏 `+`（`.kb-open #fab`）
@@ -124,17 +128,19 @@
 | `src/capture.ts` | 设备本地的“新便签已就绪”类型标记（`entries`/`text`）：`armCapture`/`takeCapture`/`captureArmed`，用 `nt.device.storage` |
 | `cards.css` | 卡片 `html` 的样式：紧凑列表、颜色圆点、32×32 “条目”/“整篇”按钮、就绪大按钮（`sn-go`）、窄卡片隐藏标题；只用 `--nt-*` 变量 |
 | `index.html` | 页面骨架：`#bar`（搜索/选择栏/排序/标签/更多等）、`#list-view`（chips、grid、empty、选择操作栏）、`#editor-view`（tag-picker、meta、note-paper、entries、format-bar、editor-foot）、`#fab`、`#overlay` 弹层 |
-| `src/main.ts` | 主逻辑：渲染、编辑、撤销、标签、多选、拖拽、弹层、导入导出、键盘/视口监听；`handleCardItem`/`contextShape`/`clearHostItem` 处理卡片 `data-item` 直达并清掉宿主 item，`requestKeyboard` 调 `nt.ui.showKeyboard()`，`showTextBeforeFontsLoad` 缓解等字体的文字隐藏 |
-| `src/notes.ts` | 数据模型与存储：`Note`/`Tag`、`loadAll`/`saveNote`/`saveTag`、导入解析、`previewMarkdown`、`tagNameKey` 等 |
+| `src/main.ts` | 主逻辑：渲染、编辑、撤销、标签、多选、分享、拖拽、弹层、导入导出、键盘/视口监听；`handleCardItem`/`contextShape`/`clearHostItem` 处理卡片 `data-item` 直达并清掉宿主 item，`requestKeyboard(field)` 调 `nt.ui.showKeyboard()` 并在宿主聚焦 iframe 后恢复输入框焦点，`showTextBeforeFontsLoad` 缓解等字体的文字隐藏；标签选择/管理/表单/颜色状态、`shareNotes`、列表状态 `ui:list` 都在这里 |
+| `src/color.ts` | 颜色工具：`COLORS`、`NoteColor`/`TagColor`、预设色近似 hex、`parseHex`、`paintColor`、`colorOrder`、`nearestPreset`、HSV/RGB 转换 |
+| `src/picker.ts` | 标签自定义颜色选择器：SV 方块、色相条、十六进制输入，返回可 `setValue` 的 DOM 组件 |
+| `src/notes.ts` | 数据模型与存储：`Note`/`Tag`（`color: TagColor \| null`）、`loadAll`/`saveNote`/`saveTag`、导入解析、`previewMarkdown`、`tagNameKey` 等 |
 | `src/widgets.ts` | 根据便签生成一张“便签”插件卡片：`title`/`text` 回退 + `html`（标题、“条目”/“整篇”按钮、最近标题、标签颜色圆点、就绪行）；类型按钮带 `data-open="notes"` 与 `data-item`，旧版回退保留 `data-action` |
 | `src/i18n.ts` | 中英文文案（`Strings` 类型保证两边键一致） |
 | `src/style.css` | 主页面样式，只用 `--nt-*` 变量，无固定颜色/圆角 |
 | `preview/build.mjs` | 从 `dist/plugin/index.html` 生成 `preview/page.html`，从 `dist/plugin/background.html` 生成 `preview/background.html`，注入 mock |
-| `preview/mock.js` | mock `nt`（storage、device.storage、ui、files、format.markdown 等）和示例数据；`page.html?item=...` 会填到 `nt.context.item`；`nt.ui.showKeyboard`/`nt.ui.go` 会记到 `keyboardCalls`/`goCalls` 并更新 URL/context；`emit` 会等待异步监听器 |
+| `preview/mock.js` | mock `nt`（storage、device.storage、ui、files、format.markdown 等）和示例数据；`page.html?item=...` 会填到 `nt.context.item`；`nt.ui.showKeyboard` 会记到 `keyboardCalls` 并模拟宿主聚焦 iframe 时输入框失焦（让测试验证光标恢复），`nt.ui.go` 记到 `goCalls` 并更新 URL/context；`emit` 会等待异步监听器 |
 | `preview/theme.js` | 预览主题预设（默认紫、翡翠绿、薄荷玻璃、海洋蓝、暖阳橙、粉紫，含浅/深色）；`?theme=mint&dark=1` 通过 `--nt-*` 设置变量，`phone.html` 的主题下拉也用这份 |
 | `preview/components.js` | mock `nt-button`、`nt-icon`、`nt-empty`、`nt-markdown` 等 |
 | `preview/serve.mjs` | 本地预览 HTTP 服务（默认 127.0.0.1:5173） |
-| `preview/test.mjs` | headless Chrome 功能测试（当前 196 项，含卡片发布、颜色排序、1.9 `data-open` 直达编辑器、item 消费后清地址/切标签回来不重开、`showKeyboard` 调用、旧版就绪大按钮与取消切换、重复点同一 item、切语言不误触发、字体 `display:block` 改 `swap`、2×2 标题、中性大按钮、主题切换、`card.action`/`card.refresh` 预览） |
+| `preview/test.mjs` | headless Chrome 功能测试（当前 211 项，含卡片发布、颜色排序、1.9 `data-open` 直达编辑器、item 消费后清地址/切标签回来不重开、`showKeyboard` 调用及模拟宿主失焦后输入框恢复焦点、旧版就绪大按钮与取消切换、重复点同一 item、切语言不误触发、字体 `display:block` 改 `swap`、标签默认/自定义色/选择器新建/管理删除/卡片与筛选条着色、多选/单条分享与退出多选、列表筛选/排序/滚动跨页面重建恢复、2×2 标题、中性大按钮、主题切换、`card.action`/`card.refresh` 预览） |
 | `preview/shots.mjs` | 生成根目录 5 张打包截图 + `preview/out/` 布局/主题截图 |
 | `preview/widget.html` | 模拟手机桌面“插件卡片”小组件：shadow root + `cards.css` 画 `card:quick` 的 `html`；默认按 1.9 处理 `[data-open]`（带 `item` 打开 `page.html`），勾选“模拟旧版”或 `?legacy=1` 时只处理 `[data-action]`，通过隐藏的 `preview/background.html` 跑真实后台 `card.action`/`card.refresh` |
 | `preview/cdp.mjs` | 启动 Chrome/Edge CDP 与本地服务器 |
@@ -143,13 +149,14 @@
 `src/main.ts` 里值得先找的函数：
 
 - `renderHeader`、`renderList`、`noteCard`、`visibleNotes`、`compareNotes`：顶栏/卡片/排序
+- `loadListUi`、`saveListUi`、`scheduleSaveListUi`、`restoreListScroll`、`selectFilter`：通过 `nt.device.storage` 记住列表的筛选/排序/滚动；`shareNotes`：与复制相同的正文分享，完成后调用方退出多选
 - `renderNote`、`renderEntriesView`、`renderEntriesEdit`、`createEntryEditRow`、`createTextEditRow`：两种便签的查看/编辑
 - `attachDragHandle`：条目拖拽排序
 - `startSelecting`、`updateSelectionUi`、`bulkApply`、`bulkTag`、`openBulkTagSheet`：多选
-- `openTagSheet`、`submitTagForm`、`buildTagSheet`、`fillTagList`、`refreshOpenTagList`：标签面板
+- `openTagSheet`/`buildTagSheet`（标签管理）、`openTagPicker`/`buildTagPicker`（标签选择/新建）、`openTagForm`/`buildTagForm`/`submitTagForm`（新建/编辑/删除）、`deleteTag`、`refreshOpenTagList`：标签流程；`src/color.ts`/`src/picker.ts` 负责颜色
 - `openSheet`、`buildKindSheet`、`convertKind`：通用弹层/新建类型/类型转换
 - `undoEdit`、`rememberTypingUndo`、`editLines`：撤销与工具栏
-- `syncSoftKeyboard`、`refitActiveEntry`、`requestKeyboard`：键盘/视口；`requestKeyboard` 在新便签编辑器打开后调用 `nt.ui.showKeyboard()`（1.10+）
+- `syncSoftKeyboard`、`refitActiveEntry`、`requestKeyboard(field)`：键盘/视口；`requestKeyboard` 在新便签编辑器打开后调用 `nt.ui.showKeyboard()`（1.10+），并在宿主聚焦 iframe 后恢复原输入框焦点/选区（修复键盘弹出但光标不在输入框）
 - `reload`、`mergeImport`：远端变化合并、导入
 - `handleCardItem`、`handleCardItemNow`、`clearHostItem`、`contextShape`、`newItem`：处理 NextTodo 1.9 卡片按钮带来的 `nt.context.item`（`new:entries`/`new:text` 新建对应类型便签，其他值为便签 id 直接打开）；用去掉 `item` 的 context JSON 区分“再次点卡片”和普通语言/主题变化；有未保存内容时只提示，不丢内容；处理完用 `nt.ui.go("page", {id:"notes"})` 清掉宿主 URL 里的 item
 - `maybeStartCapture`：旧版（1.7/1.8）页面可见/获得焦点时消费 `capture:armed` 的类型；若 `nt.context.item` 已存在则只清掉旧标记，不再新建第二个
@@ -170,6 +177,7 @@ npm run dev         # NextTodo 开发者模式服务，http://127.0.0.1:5174/
 - **小组件预览**：手机外框顶部点“小组件”，显示一张 2×2“便签”卡片（左上角“便签”、右上角“条目”“整篇”两个类型按钮、约 5 行带标签颜色圆点的标题）的模拟桌面；默认模拟 NextTodo 1.9：点“条目”或“整篇”直接进入对应新建编辑器，点卡片空白处打开便签页列表。勾选预览页的“模拟旧版 NextTodo（1.7/1.8）”（或 `widget.html?legacy=1`）后，点类型按钮会通过真实后台把对应类型就绪，列表清空并变成“新建条目便签”/“新建整篇便签”的大按钮，再点这个大按钮（卡片本身）进入对应编辑器。预览页的“模拟过零点刷新（card.refresh）”和“清除速记就绪”用来验证 `card.refresh` 和恢复普通状态。
 - **主题预览**：手机外框顶部“主题”下拉可切换默认紫、翡翠绿、薄荷玻璃（对应截图里的亮薄荷主色容器主题）、海洋蓝、暖阳橙、粉紫；配合“深色”查看浅/深色。直接给 `page.html` 或 `widget.html` 加 `?theme=mint&dark=1` 也可。`preview/theme.js` 里的 `mint` 主题故意保留亮的 `--nt-primary-container: #a5efd0`，用来确认就绪大按钮不再使用它、而是中性 `--nt-surface-container`。
 - **手机布局与触摸模拟**：`npm run preview` 的手机外框只模拟宽高；需要触摸拖动/长按多选时，用电脑浏览器的设备触摸模拟，或直接看 `preview/test.mjs`（它用 headless Chrome 390×844 + 真实触摸事件驱动）和 `preview/shots.mjs`（2x 手机截图）。电脑端 NextTodo 开发者模式主要是真实宿主/数据验证，不能替代真机 Android 软键盘和性能验证；涉及键盘、拖动、长按手势的改动，最终仍建议真机确认
+- 手机外框的“模拟切标签回来”只 `location.reload()` iframe 一次，模拟 NextTodo 重建插件页；不要再写成先跳到 `demo=1` 页面再回来，那样会闪两次。
 - **真实 NextTodo 预览**：电脑端 NextTodo 设置 → 插件 → 先“从文件安装”一次 `dist/plugin.zip`，再在设置 → 插件底部打开**开发者模式**；`npm run dev` 在 5174 上自动重编译，改代码后页面自动刷新，无需推送
 - 改了 `plugin.json` 后，开发者模式/手机需要重新 build 并安装；普通代码改动不需要
 - 模拟页的 `nt.format.markdown` 是简化的，**不能完全代表真实 NextTodo 的 Markdown 渲染**。修改卡片预览/列表标记这类问题，最好同时用真实 NextTodo 或检查实际 HTML/类名规则
@@ -180,7 +188,7 @@ npm run dev         # NextTodo 开发者模式服务，http://127.0.0.1:5174/
 ```powershell
 npm run build
 node preview/build.mjs
-node preview/test.mjs        # 当前 196 项
+node preview/test.mjs        # 当前 211 项
 npm run check -- --strict
 node preview/shots.mjs       # 重新生成根目录 5 张截图和 preview/out
 ```
@@ -207,11 +215,13 @@ node preview/shots.mjs       # 重新生成根目录 5 张截图和 preview/out
 - 卡片底部曾同时显示创建和修改时间，用户觉得喧宾夺主；现在**卡片只显示修改时间（无标签字样）**；创建时间只在便签底部和字数同一行（带“创建”）
 - 排序按钮只在主列表右上角显示；归档/回收站保持自己的排序
 - 拖拽排序不要改回“点击手柄打开菜单/上下移”；条目菜单里已移除上下移
-- 不要给标签面板打开时自动聚焦名称输入或自动预选颜色；加完标签要留在面板（用户确认过）
+- 标签面板默认显示列表，打开时不自动聚焦/弹键盘；点“新建标签”或搜索新名字后才打开表单并聚焦名称；新建默认选“默认”色；保存后回到列表（用户 2026-12-31 要求参考本体优化添加流程，覆盖了旧版“打开就显示表单、必须选颜色、留在表单”的做法）
+- 分享必须和单条“复制文本”一致：只分享 `note.text`（正文，不含标题），多条用空行分隔；多选分享完成后必须退出多选（用户明确要求，不要只分享不退出）。宿主没有分享/分享不支持时退回复制。
+- 列表筛选/排序/滚动要按设备记住；NextTodo 切页重建插件页的行为仍在，插件无法阻止，只能恢复状态；不要把筛选/排序存到 `nt.storage`（那会跨设备同步），用 `nt.device.storage` 的 `ui:list`。
 - 标签列表不要再被 flex 压扁；`.tag-list { flex: none; }`、`.sheet-body { min-height: 0; }`
 - “接下来”面板已移除，不要擅自加回面板；用户明确觉得和原 UI 冲突
 - 本次没有接入图片/附件；平台限制每个插件 1 MB，用户问过，这是平台上限，插件无法提高
-- 手机小组件用 NextTodo 的“插件卡片”，不要试图在插件里画原生桌面小组件。**NextTodo 1.9 起**用 `data-open="notes"` + `data-item="new:entries"|"new:text"` 让类型按钮直接打开对应新建编辑器；**旧版 1.7/1.8** 不认 `data-open`，保留 `data-action` → 后台 `capture:armed` → 就绪大按钮 → 再点卡片的回退，并且 armed 状态下类型按钮故意不带 `data-open`，这样在 1.9 上遇到旧标记也能取消/切换。再点一次同一个类型按钮要能取消回列表，不要做成只能进不能退。不要做假输入框；NextTodo 1.10+ 的新建便签用 `nt.ui.showKeyboard()` 自动弹出输入法，旧版仍由 Android 系统决定（WebView 不会因脚本 focus 自动弹出）。
+- 手机小组件用 NextTodo 的“插件卡片”，不要试图在插件里画原生桌面小组件。**NextTodo 1.9 起**用 `data-open="notes"` + `data-item="new:entries"|"new:text"` 让类型按钮直接打开对应新建编辑器；**旧版 1.7/1.8** 不认 `data-open`，保留 `data-action` → 后台 `capture:armed` → 就绪大按钮 → 再点卡片的回退，并且 armed 状态下类型按钮故意不带 `data-open`，这样在 1.9 上遇到旧标记也能取消/切换。再点一次同一个类型按钮要能取消回列表，不要做成只能进不能退。不要做假输入框；NextTodo 1.10+ 的新建便签用 `nt.ui.showKeyboard()` 自动弹出输入法，新版宿主聚焦 iframe 后插件必须把光标放回原输入框（`requestKeyboard(field)` 的 rAF + Promise 兜底）；旧版仍由 Android 系统决定（WebView 不会因脚本 focus 自动弹出）。
 - 卡片 `data-item` 是一次性动作：处理完必须 `nt.ui.go("page", { id: "notes" })` 清掉宿主 URL 里的 `item`，否则手机切标签回来重新挂载同一地址会再次打开新建页；不要只靠 `contextShape` 去重。
 - 插件页文字先隐去约 0.5 秒是宿主 1.7.1448+ 等手机字体的行为（`client.ts` 的 `FONTS_MS=800`，`display:block`）；启动时把 `block` 改 `swap` 是当前缓解，若宿主以后修复可移除。
 - 早期（v1.7.0 及以前）卡片没有按钮，只能整张卡片打开发布插件的第一个页面；用户当时决定做成纯快捷入口：2×2、左上角小标题“便签”+ 5 行带标签颜色圆点的最近标题、不写引导语、不加顶部快速输入栏。v1.8.0 保留这些视觉决定，只新增右上角“条目”“整篇”两个类型按钮和就绪状态；“便签”仍不要用 `value` 大字：卡片标题位必填且在小字之上，用 `value` 会把标题顶到下面且无法真正置顶；保持小标题在左上角最接近原生“接下来”
@@ -220,7 +230,7 @@ node preview/shots.mjs       # 重新生成根目录 5 张截图和 preview/out
 - 卡片 `html` 最多 16KB（当前约 1-2KB）、`cards.css` 最多 8KB（当前约 2KB）；按钮至少 32×32，不能依赖动画或脚本，不能加载网络资源；样式只用 `--nt-*` 变量。
 - 2×2 卡片内容宽约 115px，不要用 120px 阈值隐藏标题（`@container (max-width: 96px)` 只照顾 1×1）；预览按 144×166px 模拟真机 2×2。
 - 就绪大按钮不要用 `--nt-primary-container`/主色实心大块；用中性 `--nt-surface-container` + `--nt-outline-variant` 描边 + `--nt-primary` 文字，换主题时才不会突兀。
-- 按颜色排序的颜色顺序必须与 NextTodo 文件夹颜色调色板一致：`red, orange, amber, yellow, lime, green, teal, cyan, blue, indigo, purple, pink, brown, gray`；此前 `COLORS` 顺序错乱导致按颜色排序不对，现已修复，无标签仍排最后
+- 按颜色排序：预设色顺序必须与 NextTodo 文件夹颜色调色板一致（`red, orange, amber, yellow, lime, green, teal, cyan, blue, indigo, purple, pink, brown, gray`），自定义色按色相排在预设色之后，无颜色/无标签排最后
 - 编辑便签时不更新插件卡片，避免自动保存和卡片同步一起耗掉每分钟 60 次写入额度
 - 用户偏好：中文回复；手机优先；喜欢 ColorNote 的条目/卡片感；不喜欢多余文字（如“修改”标签、重复标题、多余标签行）和拥挤的 chrome；直接做合理设计再说明，不要反复请示细枝末节
 
@@ -230,7 +240,7 @@ node preview/shots.mjs       # 重新生成根目录 5 张截图和 preview/out
 - 小组件需要较新的 NextTodo（支持 `nt.cards` / 接口 1.5 的“插件卡片”）；旧版上插件照常使用，只是不发布卡片。卡片的排版由 NextTodo 决定（标题、大字、说明、可选进度），2×2 时内容会按尺寸截断
 - 小组件卡片按钮在 1.7/1.8 只能回调后台（`data-action`），不能打开输入界面、页面、确认框或选择面板；用户还要再点一次卡片才进入编辑器。NextTodo 1.9 起 `data-open`/`data-item` 可直接打开插件页面（Android 小组件、桌面菜单栏/桌面小组件、其他插件页面；鸿蒙 1.9 起也支持），本插件已用它在 1.9+ 一键打开新建编辑器；1.5/1.6 上按钮不生效。
 - `card.action`/`card.refresh` 后台在 App 未打开时可能被临时加载，必须在 8 秒内完成；当前 `putCard()` 会 `loadAll()` 读取全部便签，便签特别多时注意耗时（先观察真机，必要时再做最近便签缓存）。
-- NextTodo 1.10+ 已提供 `nt.ui.showKeyboard()`（本体 issue #77 评论里的需求已实现）；本插件在新建便签编辑器打开后调用，Android 上应自动弹出输入法。旧版 NextTodo（1.9 及以前）没有该接口，仍需再点一下输入框；点铅笔编辑已有便签仍不自动弹（设计如此）。不要用假事件/合成点击去骗键盘。
+- NextTodo 1.10+ 已提供 `nt.ui.showKeyboard()`；v1.9.1528 起宿主在弹出前会先 `frame.focus()`，普通插件页的键盘才能弹，但会丢掉 iframe 内输入框焦点；插件已在调用后恢复输入框焦点。旧版 NextTodo（1.9 及以前）没有该接口，仍需再点一下输入框；点铅笔编辑已有便签仍不自动弹（设计如此）。不要用假事件/合成点击去骗键盘。
 - 宿主 NextTodo 1.7.1448+ 在 Android 自定义字体手机上打开插件页时，iframe 内文字会先隐去约 0.5 秒（`client.ts` 的 `FONTS_MS=800`，`display:block`）；插件启动时已把这类 face 改成 `swap` 缓解。宿主标题“便签”不在 iframe 内，所以不会隐去。若以后仍出现，先检查宿主是否又改了字体加载方式。
 - `npm run preview` 是“构建后静态服务”，改代码后需要重新构建并刷新；想要自动刷新用 `npm run dev` + NextTodo 开发者模式
 - 旧数据同名标签合并在内存完成，隐藏的重复 key 未删除（见标签节）

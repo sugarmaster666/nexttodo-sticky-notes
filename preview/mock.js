@@ -1,6 +1,8 @@
 /* Preview-only mock of NextTodo's `nt` global, backed by localStorage (not packaged). */
 (() => {
   const params = new URLSearchParams(location.search);
+  // The preview page is the plugin frame: treat it as focused so showKeyboard can put the field back.
+  document.hasFocus = () => true;
   const PREFIX = "sticky-preview:";
   const listeners = new Map();
   const backStack = [];
@@ -99,7 +101,10 @@
     for (const note of demo.notes) raw.set("note:" + note.id, { v: 1, ...note });
   };
 
-  if (params.get("fresh") === "1") raw.clear();
+  if (params.get("fresh") === "1") {
+    raw.clear();
+    deviceRaw.clear();
+  }
   const hasNotesOrTags = raw.keys().some((key) => key.startsWith("note:") || key.startsWith("tag:"));
   if (params.get("seed") === "1" || (params.get("demo") === "1" && !hasNotesOrTags)) seedDemo();
 
@@ -183,6 +188,7 @@
     storage: raw,
     deviceStorage: deviceRaw,
     saved: null,
+    shared: null,
     copied: null,
     nextImportFiles: [],
     nextChoose: null,
@@ -379,6 +385,10 @@
       },
       async showKeyboard() {
         mock.keyboardCalls += 1;
+        // NextTodo focuses the plugin's frame before raising the keyboard, which can drop the
+        // focused field inside it. Simulate that so the plugin has to put the cursor back.
+        const active = document.activeElement;
+        if (active instanceof HTMLElement) active.blur();
       },
       async go(page, options = {}) {
         if (page !== "page" || options?.id !== "notes") return;
@@ -402,6 +412,9 @@
       },
     },
     device: {
+      async share(data) {
+        mock.shared = data;
+      },
       async copy(text) {
         mock.copied = text;
       },

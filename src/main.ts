@@ -21,13 +21,15 @@ import {
   usageBytes,
   type ImportData,
   type Note,
-  type NoteColor,
   type NoteKind,
   type Tag,
+  type TagColor,
 } from "./notes";
+import { colorOrder, isNoteColor, paintColor, parseHex, PRESET_HEX } from "./color";
 import { colorName, dict, fmt, langOf, type Lang, type Strings } from "./i18n";
 import { buildWidgetCard } from "./widgets";
 import { takeCapture } from "./capture";
+import { createColorPicker, type ColorPickerHandle } from "./picker";
 
 /* NextTodo 1.7.1448+ loads the phone's own font with `display: block` and only changes it to `swap` after 0.8 s.
  * On a phone with a custom font that leaves all plugin text invisible for half a second every time the page is
@@ -66,12 +68,15 @@ const ui = {
   search: $<HTMLInputElement>("#search"),
   chips: $("#chips"),
   grid: $("#grid"),
+  scroller: $("#scroller"),
   empty: $("#empty"),
   selectActions: $("#select-actions"),
   selectPin: $<HTMLButtonElement>("#select-pin"),
   selectPinLabel: $("#select-pin-label"),
   selectTag: $<HTMLButtonElement>("#select-tag"),
   selectTagLabel: $("#select-tag-label"),
+  selectShare: $<HTMLButtonElement>("#select-share"),
+  selectShareLabel: $("#select-share-label"),
   selectArchive: $<HTMLButtonElement>("#select-archive"),
   selectArchiveIcon: $("#select-archive-icon"),
   selectArchiveLabel: $("#select-archive-label"),
@@ -117,7 +122,13 @@ let view: "list" | "archive" | "trash" = "list";
 let filter: "all" | "none" | string = "all";
 let query = "";
 let selecting = false;
-let sortMode: "updated" | "created" | "color" = "updated";
+const LIST_UI_KEY = "ui:list";
+type ListSort = "updated" | "created" | "color";
+let sortMode: ListSort = "updated";
+type ListUiState = { filter: string; sort: ListSort; scroll: number };
+let listUi: Partial<ListUiState> = {};
+let pendingScroll: number | null = null;
+let listUiTimer: number | undefined;
 let selectedIds = new Set<string>();
 let selectDrop: (() => void) | null = null;
 let suppressCardClickUntil = 0;
@@ -157,7 +168,13 @@ let sheetTitleKey: keyof Strings | null = null;
 
 let tagFormId: string | null = null;
 let tagFormName = "";
-let tagFormColor: NoteColor | null = null;
+let tagFormColor: TagColor | null = null;
+let tagFormCustomOpen = false;
+let tagFormReturn: "manage" | "pick" = "manage";
+let tagQuery = "";
+let tagPickTarget: ((tag: Tag | null) => void) | null = null;
+let tagColorPicker: ColorPickerHandle | null = null;
+let tagReturnBuilder: ((body: HTMLElement) => void) | null = null;
 
 interface UndoSnapshot {
   entries: string[];
@@ -177,12 +194,45 @@ function showToast(message: string): void {
   void nt.ui.toast(message);
 }
 
+type TextField = HTMLInputElement | HTMLTextAreaElement;
+
 /** Asks NextTodo to raise Android's keyboard for the field just focused (API 1.10+). Older hosts have no
- * such call: the field is still focused, the WebView just keeps the keyboard down. */
-function requestKeyboard(): void {
+ * such call: the field is still focused, the WebView just keeps the keyboard down.
+ *
+ * NextTodo focuses the plugin's frame before showing the keyboard. That can drop the field's focus inside
+ * the frame, leaving the keyboard up with no cursor; put it back as soon as the frame has focus. */
+function requestKeyboard(field?: TextField | null): void {
   const keyboard = (nt.ui as { showKeyboard?: () => Promise<void> }).showKeyboard;
   if (typeof keyboard !== "function") return;
-  void keyboard.call(nt.ui).catch(() => {});
+  const selection = field ? ([field.selectionStart, field.selectionEnd] as const) : null;
+  let frames = 0;
+  let restored = false;
+  const restore = (): boolean => {
+    if (!field || !field.isConnected) return true;
+    const active = document.activeElement;
+    if (active === field) {
+      restored = true;
+      return true;
+    }
+    if (active !== null && active !== document.body) return true;
+    field.focus({ preventScroll: true });
+    if (document.activeElement !== field) return false;
+    if (selection) {
+      const max = field.value.length;
+      field.setSelectionRange(Math.min(selection[0] ?? max, max), Math.min(selection[1] ?? max, max));
+    }
+    restored = true;
+    return true;
+  };
+  const keepFocus = () => {
+    if (!field || !field.isConnected) return;
+    if (!restored && document.hasFocus() && restore()) {
+      return;
+    }
+    if (++frames < 20) requestAnimationFrame(keepFocus);
+  };
+  requestAnimationFrame(keepFocus);
+  void keyboard.call(nt.ui).then(() => restore(), () => {});
 }
 
 function errorCode(error: unknown): string | undefined {
@@ -252,6 +302,76 @@ function editingNote(): Note | undefined {
 
 function sortedTags(): Tag[] {
   return [...tags].sort((a, b) => a.created - b.created);
+}
+
+function isListSort(value: unknown): value is ListSort {
+  return value === "updated" || value === "created" || value === "color";
+}
+
+async function loadListUi(): Promise<void> {
+  try {
+    const stored = (await nt.device.storage.get(LIST_UI_KEY)) as Partial<ListUiState> | undefined;
+    if (!stored || typeof stored !== "object") return;
+    if (isListSort(stored.sort)) {
+      sortMode = stored.sort;
+      listUi.sort = stored.sort;
+    }
+    if (typeof stored.filter === "string" && stored.filter) {
+      filter = stored.filter;
+      listUi.filter = stored.filter;
+    }
+    if (typeof stored.scroll === "number" && Number.isFinite(stored.scroll) && stored.scroll > 0) {
+      listUi.scroll = stored.scroll;
+      pendingScroll = stored.scroll;
+    }
+  } catch {
+    // Device-local UI state is only a convenience; a host or storage failure must not stop the page.
+  }
+}
+
+function savedListFilter(): string {
+  const saved = listUi.filter;
+  if (saved === "all" || saved === "none") return saved;
+  return saved && tagOf(saved) ? saved : "all";
+}
+
+function saveListUi(): void {
+  if (view !== "list") return;
+  listUi = {
+    filter: filter === "all" || filter === "none" ? filter : tagOf(filter)?.id ?? "all",
+    sort: sortMode,
+    scroll: ui.scroller.scrollTop,
+  };
+  try {
+    void nt.device.storage.set(LIST_UI_KEY, listUi).catch(() => {});
+  } catch {
+    // Older hosts may not have device storage; list state is only device-local convenience.
+  }
+}
+
+function scheduleSaveListUi(): void {
+  if (view !== "list") return;
+  if (listUiTimer !== undefined) clearTimeout(listUiTimer);
+  listUiTimer = window.setTimeout(() => {
+    listUiTimer = undefined;
+    saveListUi();
+  }, 150);
+}
+
+function restoreListScroll(): void {
+  if (pendingScroll === null) return;
+  const top = pendingScroll;
+  pendingScroll = null;
+  requestAnimationFrame(() => {
+    if (view === "list") ui.scroller.scrollTop = top;
+  });
+}
+
+function selectFilter(next: string): void {
+  filter = next;
+  renderList();
+  ui.scroller.scrollTop = 0;
+  if (view === "list") saveListUi();
 }
 
 /** One level of NextTodo's back: the phone's back key, the title bar's back, Esc in a dialog. */
@@ -390,10 +510,8 @@ function renderHeader(): void {
 function compareNotes(a: Note, b: Note): number {
   if (sortMode === "created") return b.created - a.created || b.updated - a.updated;
   if (sortMode === "color") {
-    const colorA = tagOf(a.tag)?.color;
-    const colorB = tagOf(b.tag)?.color;
-    const rankA = colorA ? COLORS.indexOf(colorA) : COLORS.length;
-    const rankB = colorB ? COLORS.indexOf(colorB) : COLORS.length;
+    const rankA = colorOrder(tagOf(a.tag)?.color ?? null);
+    const rankB = colorOrder(tagOf(b.tag)?.color ?? null);
     return rankA - rankB || b.updated - a.updated || b.created - a.created;
   }
   return b.updated - a.updated || b.created - a.created;
@@ -439,15 +557,19 @@ function emptyIcon(): string {
   return "file-text";
 }
 
-function makeChip(label: string, color: string | null, active: boolean, onSelect: () => void, showDot = true): HTMLButtonElement {
+function makeChip(label: string, color: TagColor | null, active: boolean, onSelect: () => void, showDot = true, tint = false): HTMLButtonElement {
   const button = document.createElement("button");
   button.type = "button";
   button.className = active ? "chip on" : "chip";
+  if (tint && color) {
+    button.classList.add("tag-tint");
+    paintColor(button, color);
+  }
   button.setAttribute("aria-pressed", String(active));
   if (showDot) {
     const dot = document.createElement("span");
     dot.className = "dot";
-    if (color) dot.dataset.color = color;
+    if (color) paintColor(dot, color);
     button.append(dot);
   }
   const text = document.createElement("span");
@@ -471,12 +593,34 @@ function makeAddChip(label: string, onSelect: () => void): HTMLButtonElement {
   return button;
 }
 
+function makeTagChip(tag: Tag | null, label: string, onSelect: () => void): HTMLButtonElement {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "tag-chip";
+  button.setAttribute("aria-label", tag ? S.tags : S.tags);
+  if (tag) {
+    button.classList.add("tag-tint");
+    paintColor(button, tag.color);
+  } else {
+    button.classList.add("untagged");
+  }
+  const dot = document.createElement("span");
+  dot.className = "dot";
+  if (tag) paintColor(dot, tag.color);
+  const text = document.createElement("span");
+  text.className = "tag-chip-name";
+  text.textContent = label;
+  button.append(dot, text);
+  button.addEventListener("click", onSelect);
+  return button;
+}
+
 function renderChips(): void {
   const chips: HTMLElement[] = [];
-  chips.push(makeChip(S.all, null, filter === "all", () => { filter = "all"; renderList(); }, false));
-  chips.push(makeChip(S.untagged, null, filter === "none", () => { filter = "none"; renderList(); }));
+  chips.push(makeChip(S.all, null, filter === "all", () => selectFilter("all"), false));
+  chips.push(makeChip(S.untagged, null, filter === "none", () => selectFilter("none")));
   for (const tag of sortedTags()) {
-    chips.push(makeChip(tag.name, tag.color, filter === tag.id, () => { filter = tag.id; renderList(); }));
+    chips.push(makeChip(tag.name, tag.color, filter === tag.id, () => selectFilter(tag.id), true, true));
   }
   chips.push(makeAddChip(S.tags, () => openTagSheet()));
   ui.chips.replaceChildren(...chips);
@@ -488,7 +632,7 @@ function noteCard(note: Note): HTMLButtonElement {
   card.className = "note-card";
   card.dataset.id = note.id;
   const tag = tagOf(note.tag);
-  if (tag) card.dataset.color = tag.color;
+  if (tag) paintColor(card, tag.color);
   const title = note.title.trim();
   const body = previewMarkdown(note.text, note.kind);
   if (title) card.classList.add("has-title");
@@ -522,9 +666,10 @@ function noteCard(note: Note): HTMLButtonElement {
   if (tag) {
     const tagEl = document.createElement("span");
     tagEl.className = "note-tag";
+    paintColor(tagEl, tag.color);
     const dot = document.createElement("span");
     dot.className = "dot";
-    dot.dataset.color = tag.color;
+    paintColor(dot, tag.color);
     const name = document.createElement("span");
     name.className = "note-tag-name";
     name.textContent = tag.name;
@@ -625,15 +770,17 @@ function updateSelectionUi(list: Note[]): void {
   const allSelected = list.length > 0 && list.every((note) => selectedIds.has(note.id));
   ui.selectAll.textContent = allSelected ? S.selectNone : S.selectAll;
   ui.selectAll.disabled = list.length === 0;
-  for (const button of [ui.selectPin, ui.selectTag, ui.selectArchive, ui.selectDelete]) {
+  for (const button of [ui.selectPin, ui.selectTag, ui.selectShare, ui.selectArchive, ui.selectDelete]) {
     button.disabled = count === 0;
   }
   const chosen = list.filter((note) => selectedIds.has(note.id));
   const allPinned = chosen.length > 0 && chosen.every((note) => note.pinned);
   ui.selectPinLabel.textContent = allPinned ? S.unpin : S.pin;
   ui.selectTagLabel.textContent = S.tags;
+  ui.selectShareLabel.textContent = S.share;
   ui.selectPin.hidden = view !== "list";
   ui.selectTag.hidden = view === "trash";
+  ui.selectShare.hidden = view === "trash" || nt.context.can.share === false;
   if (view === "trash") {
     ui.selectArchiveIcon.setAttribute("name", "rotate-ccw");
     ui.selectArchiveLabel.textContent = S.restore;
@@ -669,13 +816,14 @@ function renderNote(): void {
   ui.titleInput.readOnly = readOnly;
   ui.tagPicker.hidden = readOnly || editing;
   if (!readOnly && !editing) {
-    const chips: HTMLElement[] = [];
-    chips.push(makeChip(S.untagged, null, note.tag === null, () => setNoteTag(null)));
-    for (const tag of sortedTags()) {
-      chips.push(makeChip(tag.name, tag.color, note.tag === tag.id, () => setNoteTag(tag.id)));
-    }
-    chips.push(makeAddChip(S.tags, () => openTagSheet()));
-    ui.tagPicker.replaceChildren(...chips);
+    const current = tagOf(note.tag) ?? null;
+    ui.tagPicker.replaceChildren(
+      makeTagChip(current, current ? current.name : S.untagged, () => {
+        openTagPicker((picked) => {
+          setNoteTag(picked?.id ?? null);
+        }, S.untagged, current?.id ?? null);
+      }),
+    );
   } else {
     ui.tagPicker.replaceChildren();
   }
@@ -865,7 +1013,10 @@ function openEditor(id: string, fresh = false): void {
     });
   }
   render();
-  if (fresh && noteMode === "edit") requestKeyboard();
+  if (fresh && noteMode === "edit") {
+    const active = document.activeElement;
+    requestKeyboard(active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement ? active : null);
+  }
   if (note.deleted === null) {
     requestAnimationFrame(() => {
       if (editingId !== id) return;
@@ -1785,6 +1936,10 @@ function closeSheet(): void {
     drop();
   }
   hideSheet();
+  tagPickTarget = null;
+  tagReturnBuilder = null;
+  tagColorPicker = null;
+  tagFormCustomOpen = false;
   render();
   if (hadSheet && editingId !== null) refreshNoteBackLayers();
 }
@@ -1808,20 +1963,6 @@ function openSheet(titleKey: keyof Strings, build: (body: HTMLElement) => void):
     render();
     if (editingId !== null) refreshNoteBackLayers();
   });
-}
-
-function iconButton(icon: string, label: string, onClick: () => void): HTMLButtonElement {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = "icon-btn";
-  button.setAttribute("aria-label", label);
-  button.title = label;
-  const glyph = document.createElement("nt-icon");
-  glyph.setAttribute("name", icon);
-  glyph.setAttribute("size", "20");
-  button.append(glyph);
-  button.addEventListener("click", onClick);
-  return button;
 }
 
 function menuButton(label: string, icon: string, action: () => void, danger = false): HTMLButtonElement {
@@ -1854,6 +1995,7 @@ async function openSortMenu(): Promise<void> {
   if (choice === "updated" || choice === "created" || choice === "color") {
     sortMode = choice;
     render();
+    if (view === "list") saveListUi();
   }
 }
 
@@ -1950,6 +2092,14 @@ function buildEditorMenu(body: HTMLElement): void {
         .catch(() => showToast(S.copyFailed));
     }),
   );
+  if (nt.context.can.share !== false) {
+    body.append(
+      menuButton(S.share, "external-link", () => {
+        closeSheet();
+        void shareNotes([note]);
+      }),
+    );
+  }
   body.append(menuButton(S.moveToTrash, "trash-2", () => void trashNote(note), true));
 }
 
@@ -2177,38 +2327,35 @@ async function bulkTag(tagId: string | null): Promise<void> {
   }
 }
 
-function tagChoiceRow(tag: Tag | null, onPick: () => void): HTMLButtonElement {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = "menu-row";
-  const dot = document.createElement("span");
-  dot.className = "dot";
-  if (tag) dot.dataset.color = tag.color;
-  const text = document.createElement("span");
-  text.textContent = tag ? tag.name : S.removeTag;
-  button.append(dot, text);
-  button.addEventListener("click", onPick);
-  return button;
+/** Shares the same text "Copy text" copies (the note body, without the title), through NextTodo's system sheet; copies it where sharing is unavailable. */
+async function shareNotes(notes: Note[]): Promise<void> {
+  const chosen = notes.filter(hasContent);
+  const text = chosen.map((note) => note.text).filter((body) => body.trim() !== "").join("\n\n");
+  if (!text) return;
+  const title = chosen.length === 1 ? chosen[0].title.trim() || S.title : fmt(S.shareManyTitle, { n: chosen.length });
+  const share = (nt.device as { share?: (data: { title?: string; text?: string }) => Promise<void> }).share;
+  if (typeof share === "function") {
+    try {
+      await share.call(nt.device, { title, text });
+      return;
+    } catch (error) {
+      if (errorCode(error) !== "unsupported") {
+        showToast(S.shareFailed);
+        return;
+      }
+    }
+  }
+  try {
+    await nt.device.copy(text);
+    showToast(S.copied);
+  } catch {
+    showToast(S.copyFailed);
+  }
 }
 
 function openBulkTagSheet(): void {
   if (chosenNotes().length === 0) return;
-  openSheet("tagsTitle", (body) => {
-    body.append(
-      tagChoiceRow(null, () => {
-        closeSheet();
-        void bulkTag(null);
-      }),
-    );
-    for (const tag of sortedTags()) {
-      body.append(
-        tagChoiceRow(tag, () => {
-          closeSheet();
-          void bulkTag(tag.id);
-        }),
-      );
-    }
-  });
+  openTagPicker((tag) => void bulkTag(tag?.id ?? null), S.removeTag);
 }
 
 /* --------------------------------------------------------------------- tags */
@@ -2219,14 +2366,43 @@ function focusTagName(): void {
     if (!input) return;
     input.focus({ preventScroll: true });
     input.setSelectionRange(input.value.length, input.value.length);
+    requestKeyboard(input);
   });
 }
 
 function openTagSheet(): void {
-  tagFormId = null;
-  tagFormName = "";
-  tagFormColor = null;
+  tagQuery = "";
   openSheet("tagsTitle", buildTagSheet);
+  tagReturnBuilder = buildTagSheet;
+  tagFormReturn = "manage";
+  tagPickTarget = null;
+}
+
+function openTagPicker(onPick: (tag: Tag | null) => void, clearLabel = S.untagged, selectedId: string | null = null): void {
+  const builder = (body: HTMLElement) => buildTagPicker(body, onPick, clearLabel, selectedId);
+  tagQuery = "";
+  openSheet("tagsTitle", builder);
+  tagPickTarget = onPick;
+  tagReturnBuilder = builder;
+  tagFormReturn = "pick";
+}
+
+function openTagForm(tag: Tag | null, name = "", from: "manage" | "pick" = tagPickTarget ? "pick" : "manage"): void {
+  tagFormId = tag?.id ?? null;
+  tagFormName = tag?.name ?? name;
+  tagFormColor = tag?.color ?? null;
+  tagFormCustomOpen = false;
+  tagFormReturn = from;
+  tagColorPicker = null;
+  sheetBuilder = buildTagForm;
+  redrawSheet();
+  focusTagName();
+}
+
+function returnToTagSheet(): void {
+  sheetBuilder = tagReturnBuilder ?? buildTagSheet;
+  redrawSheet();
+  render();
 }
 
 async function submitTagForm(): Promise<void> {
@@ -2243,11 +2419,7 @@ async function submitTagForm(): Promise<void> {
     showToast(S.tagNameExists);
     return;
   }
-  const color = tagFormColor;
-  if (!color) {
-    showToast(S.tagColorRequired);
-    return;
-  }
+  const color: TagColor | null = tagFormColor === null ? null : isNoteColor(tagFormColor) ? tagFormColor : parseHex(tagFormColor);
   const existing = tagFormId ? tags.find((tag) => tag.id === tagFormId) : undefined;
   const before = existing ? { name: existing.name, color: existing.color } : null;
   let tag: Tag;
@@ -2261,11 +2433,18 @@ async function submitTagForm(): Promise<void> {
   }
   try {
     await saveTag(tag);
+    const target = tagFormReturn === "pick" ? tagPickTarget : null;
     tagFormId = null;
     tagFormName = "";
     tagFormColor = null;
-    redrawSheet();
-    render();
+    tagFormCustomOpen = false;
+    tagColorPicker = null;
+    if (target) {
+      closeSheet();
+      target(tag);
+    } else {
+      returnToTagSheet();
+    }
   } catch (error) {
     if (existing && before) {
       existing.name = before.name;
@@ -2296,14 +2475,227 @@ async function deleteTag(tag: Tag): Promise<void> {
     tagFormName = "";
     tagFormColor = null;
   }
-  redrawSheet();
+  if (sheetBuilder === buildTagForm) returnToTagSheet();
+  else redrawSheet();
   render();
+  if (view === "list") saveListUi();
   showToast(S.tagDeleted);
 }
 
+function buildTagSearch(): { row: HTMLElement; input: HTMLInputElement } {
+  const row = document.createElement("label");
+  row.className = "tag-search";
+  const icon = document.createElement("nt-icon");
+  icon.setAttribute("name", "search");
+  icon.setAttribute("size", "18");
+  const input = document.createElement("input");
+  input.id = "tag-search";
+  input.type = "search";
+  input.placeholder = S.tagSearch;
+  input.autocomplete = "off";
+  input.spellcheck = false;
+  input.setAttribute("aria-label", S.tagSearch);
+  input.value = tagQuery;
+  row.append(icon, input);
+  return { row, input };
+}
+
+function tagRow(tag: Tag | null, label: string, selected: boolean): HTMLButtonElement {
+  const row = document.createElement("button");
+  row.type = "button";
+  row.className = "tag-row tag-pick-row";
+  if (selected) row.classList.add("on");
+  const dot = document.createElement("span");
+  dot.className = "dot";
+  if (tag) paintColor(dot, tag.color);
+  const name = document.createElement("span");
+  name.className = "tag-row-name";
+  name.textContent = label;
+  row.append(dot, name);
+  if (selected) {
+    const check = document.createElement("nt-icon");
+    check.setAttribute("name", "check");
+    check.setAttribute("size", "18");
+    row.append(check);
+  }
+  return row;
+}
+
+function tagNewRow(label: string, onPick: () => void): HTMLButtonElement {
+  const row = document.createElement("button");
+  row.type = "button";
+  row.className = "tag-row tag-add-row";
+  const icon = document.createElement("nt-icon");
+  icon.setAttribute("name", "plus");
+  icon.setAttribute("size", "18");
+  const name = document.createElement("span");
+  name.className = "tag-row-name";
+  name.textContent = label;
+  row.append(icon, name);
+  row.addEventListener("click", onPick);
+  return row;
+}
+
+function tagHint(text: string): HTMLElement {
+  const hint = document.createElement("p");
+  hint.className = "hint";
+  hint.textContent = text;
+  return hint;
+}
+
+function tagQueryName(): string {
+  return normalizeTagName(tagQuery);
+}
+
+function tagQueryKey(): string {
+  return tagNameKey(tagQueryName());
+}
+
+function tagIsFresh(name: string): boolean {
+  return name !== "" && name.length <= MAX_NAME && !tags.some((tag) => tagNameKey(tag.name) === tagNameKey(name));
+}
+
+function filteredTags(): Tag[] {
+  const key = tagQueryKey();
+  return sortedTags().filter((tag) => !key || tagNameKey(tag.name).includes(key));
+}
+
+function renderTagPickerList(list: HTMLElement, onPick: (tag: Tag | null) => void, clearLabel: string, selectedId: string | null): void {
+  const name = tagQueryName();
+  const filtered = filteredTags();
+  const nodes: HTMLElement[] = [];
+  const clear = tagRow(null, clearLabel, false);
+  clear.classList.add("tag-clear-row");
+  clear.addEventListener("click", () => {
+    closeSheet();
+    onPick(null);
+  });
+  nodes.push(clear);
+  if (tagIsFresh(name)) {
+    nodes.push(tagNewRow(fmt(S.tagNewNamed, { name }), () => openTagForm(null, name, "pick")));
+  }
+  for (const tag of filtered) {
+    const row = tagRow(tag, `#${tag.name}`, tag.id === selectedId);
+    row.addEventListener("click", () => {
+      closeSheet();
+      onPick(tag);
+    });
+    nodes.push(row);
+  }
+  if (filtered.length === 0 && !tagIsFresh(name)) nodes.push(tagHint(name ? S.tagSearchEmpty : S.noTags));
+  list.replaceChildren(...nodes);
+}
+
+function buildTagPicker(body: HTMLElement, onPick: (tag: Tag | null) => void, clearLabel: string, selectedId: string | null): void {
+  const search = buildTagSearch();
+  body.append(search.row);
+  const list = document.createElement("div");
+  list.className = "tag-list";
+  body.append(list);
+  search.input.addEventListener("input", () => {
+    tagQuery = search.input.value;
+    renderTagPickerList(list, onPick, clearLabel, selectedId);
+  });
+  search.input.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || event.isComposing) return;
+    event.preventDefault();
+    const name = tagQueryName();
+    const existing = tags.find((tag) => tagNameKey(tag.name) === tagNameKey(name));
+    if (existing) {
+      closeSheet();
+      onPick(existing);
+    } else if (tagIsFresh(name)) {
+      openTagForm(null, name, "pick");
+    }
+  });
+  renderTagPickerList(list, onPick, clearLabel, selectedId);
+}
+
+function renderTagManagerList(list: HTMLElement): void {
+  const name = tagQueryName();
+  const filtered = filteredTags();
+  const nodes: HTMLElement[] = [];
+  if (tagIsFresh(name)) {
+    nodes.push(tagNewRow(fmt(S.tagNewNamed, { name }), () => openTagForm(null, name)));
+  }
+  for (const tag of filtered) {
+    const row = tagRow(tag, `#${tag.name}`, false);
+    const count = document.createElement("span");
+    count.className = "tag-row-count";
+    count.textContent = fmt(S.noteCount, { n: notes.filter((note) => note.tag === tag.id && note.deleted === null).length });
+    const chev = document.createElement("span");
+    chev.className = "tag-row-chev";
+    const icon = document.createElement("nt-icon");
+    icon.setAttribute("name", "chevron-right");
+    icon.setAttribute("size", "18");
+    chev.append(icon);
+    row.append(count, chev);
+    row.addEventListener("click", () => openTagForm(tag, tag.name));
+    nodes.push(row);
+  }
+  if (filtered.length === 0 && !tagIsFresh(name)) nodes.push(tagHint(name ? S.tagSearchEmpty : S.noTags));
+  list.replaceChildren(...nodes);
+}
+
 function buildTagSheet(body: HTMLElement): void {
+  const search = buildTagSearch();
+  body.append(search.row);
+  const list = document.createElement("div");
+  list.className = "tag-list";
+  body.append(list);
+  search.input.addEventListener("input", () => {
+    tagQuery = search.input.value;
+    renderTagManagerList(list);
+  });
+  search.input.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || event.isComposing) return;
+    event.preventDefault();
+    const name = tagQueryName();
+    const existing = tags.find((tag) => tagNameKey(tag.name) === tagNameKey(name));
+    if (existing) openTagForm(existing, existing.name);
+    else if (tagIsFresh(name)) openTagForm(null, name);
+  });
+  renderTagManagerList(list);
+  body.append(tagNewRow(S.newTag, () => openTagForm(null)));
+  if (tags.length === 0) {
+    body.append(tagHint(S.tagsHint));
+  }
+}
+
+function swatchButton(color: TagColor | null, label: string, custom: boolean): HTMLButtonElement {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = custom ? "swatch custom" : color === null ? "swatch default" : "swatch";
+  if (custom) button.dataset.custom = "1";
+  else if (color === null) button.dataset.default = "1";
+  else button.dataset.color = color;
+  button.setAttribute("aria-label", label);
+  const dot = document.createElement("span");
+  dot.className = "dot";
+  if (color !== null && !custom) paintColor(dot, color);
+  if (custom) dot.style.background = "var(--note-color, conic-gradient(from 0deg, #f44, #fd0, #4d4, #4df, #44f, #d4f, #f44))";
+  button.append(dot);
+  return button;
+}
+
+function buildTagForm(body: HTMLElement): void {
+  tagColorPicker = null;
   const form = document.createElement("div");
   form.className = "tag-form";
+
+  const title = document.createElement("div");
+  title.className = "tag-form-title";
+  title.textContent = tagFormId ? S.editTag : S.newTag;
+  form.append(title);
+
+  const preview = document.createElement("div");
+  preview.className = "tag-chip tag-preview";
+  const previewDot = document.createElement("span");
+  previewDot.className = "dot";
+  const previewName = document.createElement("span");
+  previewName.className = "tag-chip-name";
+  preview.append(previewDot, previewName);
+  form.append(preview);
 
   const input = document.createElement("input");
   input.id = "tag-name";
@@ -2315,6 +2707,7 @@ function buildTagSheet(body: HTMLElement): void {
   input.setAttribute("aria-label", S.tagName);
   input.addEventListener("input", () => {
     tagFormName = input.value;
+    updatePreview();
   });
   input.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && !event.isComposing) {
@@ -2324,103 +2717,144 @@ function buildTagSheet(body: HTMLElement): void {
   });
   form.append(input);
 
+  const colorLabel = document.createElement("div");
+  colorLabel.className = "tag-form-label";
+  colorLabel.textContent = S.colorLabel;
+  form.append(colorLabel);
+
   const swatches = document.createElement("div");
   swatches.className = "swatches";
   swatches.setAttribute("role", "group");
-  for (const color of COLORS) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = color === tagFormColor ? "swatch on" : "swatch";
-    button.dataset.color = color;
-    button.setAttribute("aria-label", colorName(color, lang));
-    button.setAttribute("aria-pressed", String(color === tagFormColor));
-    const dot = document.createElement("span");
-    dot.className = "dot";
-    button.append(dot);
-    button.addEventListener("click", () => {
-      tagFormColor = color;
-      for (const item of swatches.querySelectorAll<HTMLButtonElement>(".swatch")) {
-        const on = item.dataset.color === color;
-        item.classList.toggle("on", on);
-        item.setAttribute("aria-pressed", String(on));
-      }
-    });
+  const buttons: { color: TagColor | null; button: HTMLButtonElement }[] = [];
+  const addSwatch = (color: TagColor | null, label: string, custom: boolean, onPick: () => void) => {
+    const button = swatchButton(color, label, custom);
+    button.addEventListener("click", onPick);
+    buttons.push({ color, button });
     swatches.append(button);
-  }
+    return button;
+  };
+  addSwatch(null, S.colorDefault, false, () => selectColor(null));
+  for (const color of COLORS) addSwatch(color, colorName(color, lang), false, () => selectColor(color));
+  const custom = addSwatch(
+    tagFormColor && !isNoteColor(tagFormColor) ? tagFormColor : null,
+    S.colorCustom,
+    true,
+    () => {
+      if (tagFormColor && !isNoteColor(tagFormColor)) {
+        tagFormCustomOpen = !tagFormCustomOpen;
+        selectColor(tagFormColor, tagFormCustomOpen);
+      } else {
+        const seed = tagFormColor && isNoteColor(tagFormColor) ? PRESET_HEX[tagFormColor] : "#3b82f6";
+        tagFormCustomOpen = true;
+        selectColor(seed, true);
+      }
+    },
+  );
   form.append(swatches);
+
+  const pickerHost = document.createElement("div");
+  pickerHost.className = "tag-picker-host";
+  form.append(pickerHost);
+  let picker: ColorPickerHandle | null = tagColorPicker;
+
+  function updatePreview(): void {
+    const name = normalizeTagName(tagFormName);
+    previewName.textContent = `#${name || S.tagName}`;
+    preview.classList.toggle("tag-tint", !!tagFormColor);
+    preview.classList.toggle("untagged", !tagFormColor);
+    paintColor(preview, tagFormColor);
+    paintColor(previewDot, tagFormColor);
+  }
+
+  function updateSwatches(): void {
+    for (const { color, button } of buttons) {
+      const isCustom = button.dataset.custom === "1";
+      const on = isCustom ? !!tagFormColor && !isNoteColor(tagFormColor) : color === null ? tagFormColor === null : tagFormColor === color;
+      button.classList.toggle("on", on);
+      button.setAttribute("aria-pressed", String(on));
+    }
+    const dot = custom.querySelector<HTMLElement>(".dot");
+    if (dot) {
+      if (tagFormColor && !isNoteColor(tagFormColor)) {
+        custom.classList.add("has-color");
+        paintColor(dot, tagFormColor);
+      } else {
+        custom.classList.remove("has-color");
+        paintColor(dot, null);
+      }
+    }
+  }
+
+  function updatePicker(): void {
+    const hex = tagFormColor && !isNoteColor(tagFormColor) ? parseHex(tagFormColor) : null;
+    pickerHost.hidden = !(hex && tagFormCustomOpen);
+    if (!hex || !tagFormCustomOpen) return;
+    if (!picker) {
+      picker = createColorPicker(
+        hex,
+        { saturation: S.pickerSaturation, hue: S.pickerHue, hex: S.pickerHex },
+        (next) => {
+          tagFormColor = next;
+          updateSwatches();
+          updatePreview();
+        },
+      );
+      tagColorPicker = picker;
+      pickerHost.append(picker.element);
+    } else {
+      picker.setValue(hex);
+    }
+  }
+
+  function selectColor(color: TagColor | null, openPicker = false): void {
+    tagFormColor = color;
+    tagFormCustomOpen = openPicker && !!color && !isNoteColor(color);
+    updateSwatches();
+    updatePreview();
+    updatePicker();
+  }
 
   const actions = document.createElement("div");
   actions.className = "tag-actions";
+  if (tagFormId) {
+    const remove = document.createElement("nt-button");
+    remove.setAttribute("variant", "text");
+    remove.className = "tag-delete-btn";
+    remove.textContent = S.delete;
+    remove.addEventListener("click", () => {
+      const tag = tags.find((item) => item.id === tagFormId);
+      if (tag) void deleteTag(tag);
+    });
+    actions.append(remove);
+  }
+  const cancel = document.createElement("nt-button");
+  cancel.setAttribute("variant", "text");
+  cancel.textContent = S.cancel;
+  cancel.addEventListener("click", () => {
+    tagFormId = null;
+    tagFormName = "";
+    tagFormColor = null;
+    tagFormCustomOpen = false;
+    tagColorPicker = null;
+    returnToTagSheet();
+  });
+  actions.append(cancel);
   const save = document.createElement("nt-button");
   save.textContent = tagFormId ? S.save : S.add;
   save.addEventListener("click", () => void submitTagForm());
   actions.append(save);
-  if (tagFormId) {
-    const cancel = document.createElement("nt-button");
-    cancel.setAttribute("variant", "text");
-    cancel.textContent = S.cancel;
-    cancel.addEventListener("click", () => {
-      tagFormId = null;
-      tagFormName = "";
-      tagFormColor = null;
-      redrawSheet();
-    });
-    actions.append(cancel);
-  }
   form.append(actions);
   body.append(form);
 
-  if (tags.length === 0) {
-    const hint = document.createElement("p");
-    hint.className = "hint";
-    hint.textContent = S.noTags;
-    body.append(hint);
-    const hint2 = document.createElement("p");
-    hint2.className = "hint";
-    hint2.textContent = S.tagsHint;
-    body.append(hint2);
-    return;
-  }
-
-  const list = document.createElement("div");
-  list.className = "tag-list";
-  fillTagList(list);
-  body.append(list);
-}
-
-function fillTagList(list: HTMLElement): void {
-  list.replaceChildren(
-    ...sortedTags().map((tag) => {
-    const row = document.createElement("div");
-    row.className = "tag-row";
-    const dot = document.createElement("span");
-    dot.className = "dot";
-    dot.dataset.color = tag.color;
-    const name = document.createElement("span");
-    name.className = "tag-row-name";
-    name.textContent = tag.name;
-    const count = document.createElement("span");
-    count.className = "tag-row-count";
-    count.textContent = fmt(S.noteCount, { n: notes.filter((note) => note.tag === tag.id && note.deleted === null).length });
-    const edit = iconButton("pencil", S.edit, () => {
-      tagFormId = tag.id;
-      tagFormName = tag.name;
-      tagFormColor = tag.color;
-      redrawSheet();
-      focusTagName();
-    });
-    const del = iconButton("trash-2", S.delete, () => void deleteTag(tag));
-    row.append(dot, name, count, edit, del);
-      return row;
-    }),
-  );
+  updateSwatches();
+  updatePreview();
+  updatePicker();
+  focusTagName();
 }
 
 function refreshOpenTagList(): void {
-  if (sheetBuilder !== buildTagSheet || ui.overlay.hidden) return;
-  const list = ui.sheetBody.querySelector<HTMLElement>(".tag-list");
-  if (list && tags.length > 0) fillTagList(list);
-  else if (tags.length === 0) redrawSheet();
+  if (ui.overlay.hidden || sheetBuilder === buildTagForm) return;
+  if (sheetBuilder && sheetBuilder === tagReturnBuilder) redrawSheet();
 }
 
 /* --------------------------------------------------------- export / import */
@@ -2522,6 +2956,16 @@ async function reload(): Promise<void> {
   loading = true;
   const loaded = await loadAll();
   if (token !== reloadToken) return;
+  if (
+    startupLoaded &&
+    editingId === null &&
+    pendingCardItem === null &&
+    JSON.stringify(notes) === JSON.stringify(loaded.notes) &&
+    JSON.stringify(tags) === JSON.stringify(loaded.tags)
+  ) {
+    loading = false;
+    return;
+  }
   for (const note of loaded.notes) savedOnce.add(note.id);
   const local = editingId !== null ? editingNote() : undefined;
   tags = loaded.tags;
@@ -2552,8 +2996,10 @@ async function reload(): Promise<void> {
     notes = loaded.notes;
   }
   if (filter !== "all" && filter !== "none" && !tags.some((tag) => tag.id === filter)) filter = "all";
+  if (view === "list") listUi.filter = filter;
   loading = false;
   render();
+  if (view === "list") restoreListScroll();
   refreshOpenTagList();
   void maybeStartCapture();
   // The first load is also when a card button may have opened this page with `nt.context.item`.
@@ -2572,9 +3018,10 @@ function setView(next: "list" | "archive" | "trash"): void {
     drop();
   }
   view = next;
-  filter = "all";
+  filter = next === "list" ? savedListFilter() : "all";
   query = "";
   ui.search.value = "";
+  if (next === "list" && listUi.scroll !== undefined) pendingScroll = listUi.scroll;
   if (next !== "list") {
     const title = next === "archive" ? S.titleArchive : S.titleTrash;
     viewDrop = registerBack(title, () => {
@@ -2583,6 +3030,7 @@ function setView(next: "list" | "archive" | "trash"): void {
     });
   }
   render();
+  if (next === "list") restoreListScroll();
 }
 
 /* ------------------------------------------------------------------ events */
@@ -2603,6 +3051,11 @@ ui.selectPin.addEventListener("click", () => {
   void bulkApply(allPinned ? "unpin" : "pin");
 });
 ui.selectTag.addEventListener("click", openBulkTagSheet);
+ui.selectShare.addEventListener("click", () => {
+  void shareNotes(chosenNotes()).finally(() => {
+    if (selecting) stopSelecting();
+  });
+});
 ui.selectArchive.addEventListener("click", () => {
   if (view === "trash") void bulkApply("restore");
   else if (view === "archive") void bulkApply("unarchive");
@@ -2644,6 +3097,15 @@ ui.search.addEventListener("input", () => {
   query = ui.search.value;
   renderList();
 });
+ui.scroller.addEventListener(
+  "scroll",
+  () => {
+    if (view !== "list") return;
+    listUi.scroll = ui.scroller.scrollTop;
+    scheduleSaveListUi();
+  },
+  { passive: true },
+);
 ui.scrim.addEventListener("click", () => closeSheet());
 ui.sheetClose.addEventListener("click", () => closeSheet());
 ui.fmtCheckbox.addEventListener("click", toggleCheckbox);
@@ -2730,4 +3192,7 @@ nt.on("context", (context) => {
 });
 
 applyStaticText();
-void reload();
+void (async () => {
+  await loadListUi();
+  await reload();
+})();

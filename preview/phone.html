@@ -163,15 +163,10 @@
       lang.addEventListener("change", render);
       reload.addEventListener("click", render);
       returnTab.addEventListener("click", () => {
-        const current = frame.contentWindow?.location.href ?? frame.src;
-        const away = new URL("/preview/page.html", location.origin);
-        away.searchParams.set("demo", "1");
-        away.searchParams.set("lang", lang.value);
-        away.searchParams.set("chrome", "1");
-        frame.src = away.toString();
-        window.setTimeout(() => {
-          frame.src = current;
-        }, 200);
+        // NextTodo destroys the plugin page when its tab is left and loads it again on return.
+        // Reloading the current page once simulates that without the preview flashing an unrelated page first.
+        if (frame.contentWindow) frame.contentWindow.location.reload();
+        else render();
       });
       render();
     </script>

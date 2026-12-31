@@ -1,5 +1,6 @@
 import type { Card } from "@nexttodo/plugin";
 import { hasContent, type Note, type NoteColor, type Tag } from "./notes";
+import { isNoteColor, nearestPreset, type TagColor } from "./color";
 import type { CaptureKind } from "./capture";
 
 const TAG_DOTS: Record<NoteColor, string> = {
@@ -92,7 +93,7 @@ export interface WidgetStrings {
  * behaviour, so the fallback still works even on a newer host. */
 export function buildWidgetCard(notes: Note[], tags: Tag[], strings: WidgetStrings, options: { armed?: CaptureKind | null } = {}): Card {
   const list = widgetNotes(notes);
-  const tagColors = new Map(tags.map((tag) => [tag.id, tag.color]));
+  const tagColors = new Map<string, TagColor | null>(tags.map((tag) => [tag.id, tag.color]));
   const armed = options.armed ?? null;
   const goText = armed === "text" ? strings.newFreeNote : strings.newEntryNote;
   // A 2×2 plugin card fits five text lines under its title; keep exactly five so the last one is
@@ -101,14 +102,15 @@ export function buildWidgetCard(notes: Note[], tags: Tag[], strings: WidgetStrin
   const recent = armed ? [] : list.slice(0, 5);
   const lines = recent.map((note) => {
     const color = note.tag ? tagColors.get(note.tag) : undefined;
-    return `${color ? TAG_DOTS[color] : "•"} ${summary(note, 15, strings.cardNoTitle)}`;
+    return `${color ? TAG_DOTS[nearestPreset(color)] : "•"} ${summary(note, 15, strings.cardNoTitle)}`;
   });
   const fallbackLines = armed ? [goText] : lines;
   const rows = recent
     .map((note) => {
       const color = note.tag ? tagColors.get(note.tag) : undefined;
-      const dot = color ? `sn-dot c-${color}` : "sn-dot";
-      return `<div class="sn-row"><span class="${dot}"></span><span class="sn-text">${escapeHtml(summary(note, 15, strings.cardNoTitle))}</span></div>`;
+      const dot = color && isNoteColor(color) ? `sn-dot c-${color}` : "sn-dot";
+      const style = color && !isNoteColor(color) ? ` style="background:${color}"` : "";
+      return `<div class="sn-row"><span class="${dot}"${style}></span><span class="sn-text">${escapeHtml(summary(note, 15, strings.cardNoTitle))}</span></div>`;
     })
     .join("");
   const body = armed

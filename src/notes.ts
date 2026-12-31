@@ -1,22 +1,7 @@
-/** Folder colours NextTodo gives plugins, used here as tag colours. */
-export const COLORS = [
-  "red",
-  "orange",
-  "amber",
-  "yellow",
-  "lime",
-  "green",
-  "teal",
-  "cyan",
-  "blue",
-  "indigo",
-  "purple",
-  "pink",
-  "brown",
-  "gray",
-] as const;
+import { COLORS, normalizeTagColor, type NoteColor, type TagColor } from "./color";
 
-export type NoteColor = (typeof COLORS)[number];
+export { COLORS };
+export type { NoteColor, TagColor };
 
 /** Entry notes keep one item per line; text notes are one free-flowing piece of Markdown. */
 export type NoteKind = "entries" | "text";
@@ -37,7 +22,8 @@ export interface Note {
 export interface Tag {
   id: string;
   name: string;
-  color: NoteColor;
+  /** None follows the theme's default; a custom colour is `#rrggbb`. */
+  color: TagColor | null;
   created: number;
 }
 
@@ -48,10 +34,6 @@ export const MAX_NAME = 20;
 const NOTE_PREFIX = "note:";
 const TAG_PREFIX = "tag:";
 const EXPORT_FORMAT = "nexttodo-sticky-notes";
-
-function isColor(value: unknown): value is NoteColor {
-  return typeof value === "string" && (COLORS as readonly string[]).includes(value);
-}
 
 function finite(value: unknown, fallback: number): number {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
@@ -88,7 +70,7 @@ function parseTag(raw: unknown, id: string): Tag | null {
   return {
     id,
     name,
-    color: isColor(value.color) ? value.color : "gray",
+    color: normalizeTagColor(value.color),
     created: finite(value.created, Date.now()),
   };
 }
@@ -186,7 +168,7 @@ export function newNote(tag: string | null = null, kind: NoteKind = "entries"): 
   return { id: nt.id(), kind, title: "", text: "", tag, created: now, updated: now, pinned: false, archived: null, deleted: null };
 }
 
-export function newTag(name: string, color: NoteColor): Tag {
+export function newTag(name: string, color: TagColor | null = null): Tag {
   return { id: nt.id(), name: normalizeTagName(name).slice(0, MAX_NAME), color, created: Date.now() };
 }
 
