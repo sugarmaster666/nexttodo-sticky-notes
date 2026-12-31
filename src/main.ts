@@ -143,6 +143,7 @@ let activeEntry = 0;
 let editDomDirty = true;
 let pendingFocus: { index: number; start: number; end: number } | null = null;
 let lastEntryEnterAt = 0;
+let lastTextEnterAt = 0;
 let saveTimer: number | undefined;
 let retryTimer: number | undefined;
 let lastWriteAt = 0;
@@ -1229,6 +1230,77 @@ function createEntryEditRow(entry: string, index: number): HTMLElement {
   return row;
 }
 
+/** The list marker at the start of `line` in a free note: checkbox, bullet or numbered. */
+function textListPrefix(line: string): { kind: "checkbox" | "bullet" | "numbered"; prefix: string; content: string; next: string } | null {
+  const checkbox = line.match(/^(\s*)([-*+])\s\[[ xX]\]\s(.*)$/);
+  if (checkbox) {
+    return { kind: "checkbox", prefix: `${checkbox[1]}${checkbox[2]} `, content: checkbox[3], next: `${checkbox[1]}${checkbox[2]} [ ] ` };
+  }
+  const bullet = line.match(/^(\s*)([-*+])\s(.*)$/);
+  if (bullet) {
+    return { kind: "bullet", prefix: `${bullet[1]}${bullet[2]} `, content: bullet[3], next: `${bullet[1]}${bullet[2]} ` };
+  }
+  const numbered = line.match(/^(\s*)(\d+)\.\s(.*)$/);
+  if (numbered) {
+    return { kind: "numbered", prefix: `${numbered[1]}${numbered[2]}. `, content: numbered[3], next: `${numbered[1]}${Number(numbered[2]) + 1}. ` };
+  }
+  return null;
+}
+
+/** Applies a programmatic edit to a free note's textarea, as one undo step. */
+function commitTextEdit(input: HTMLTextAreaElement, nextValue: string, caret: number, undoStart: number, undoEnd: number): void {
+  pushUndo({ entries: [...entries], index: 0, start: undoStart, end: undoEnd });
+  typingUndoIndex = -1;
+  typingUndoAt = 0;
+  entries[0] = nextValue;
+  input.value = nextValue;
+  autoGrow(input);
+  input.setSelectionRange(caret, caret);
+  syncEntriesToNote();
+  updateCount();
+  scheduleSave();
+}
+
+/** Shift+Enter in a free note: a plain line break, without continuing a list marker. */
+function newlineFromText(input: HTMLTextAreaElement): void {
+  const note = editingNote();
+  if (!note || note.deleted !== null || noteMode !== "edit") return;
+  const value = input.value;
+  const start = input.selectionStart ?? value.length;
+  const end = input.selectionEnd ?? value.length;
+  commitTextEdit(input, value.slice(0, start) + "\n" + value.slice(end), start + 1, start, end);
+}
+
+/** Enter in a free note's list line continues the marker (as in an entry note); an empty item leaves the list. */
+function enterFromText(input: HTMLTextAreaElement): boolean {
+  const note = editingNote();
+  if (!note || note.deleted !== null || noteMode !== "edit") return false;
+  const value = input.value;
+  const start = input.selectionStart ?? value.length;
+  const end = input.selectionEnd ?? value.length;
+  if (start !== end) return false;
+  const lineStart = value.lastIndexOf("\n", start - 1) + 1;
+  let lineEnd = value.indexOf("\n", start);
+  if (lineEnd < 0) lineEnd = value.length;
+  const line = value.slice(lineStart, lineEnd);
+  const list = textListPrefix(line);
+  if (!list) return false;
+  const cursor = start - lineStart;
+  if (cursor < list.prefix.length) return false;
+  let nextValue: string;
+  let caret: number;
+  if (list.content.trim() === "" && start >= lineEnd) {
+    nextValue = value.slice(0, lineStart) + value.slice(lineEnd);
+    caret = lineStart;
+  } else {
+    const rest = value.slice(start, lineEnd).replace(/^[ \t]+/, "");
+    nextValue = value.slice(0, start) + "\n" + list.next + rest + value.slice(lineEnd);
+    caret = start + 1 + list.next.length;
+  }
+  commitTextEdit(input, nextValue, caret, start, end);
+  return true;
+}
+
 function createTextEditRow(entry: string): HTMLElement {
   const row = document.createElement("div");
   row.className = "entry-edit text-edit";
@@ -1251,6 +1323,27 @@ function createTextEditRow(entry: string): HTMLElement {
   });
   input.addEventListener("focus", () => {
     activeEntry = 0;
+  });
+  input.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || event.isComposing) return;
+    if (event.shiftKey) {
+      event.preventDefault();
+      newlineFromText(input);
+      lastTextEnterAt = Date.now();
+      return;
+    }
+    if (!enterFromText(input)) return;
+    event.preventDefault();
+    lastTextEnterAt = Date.now();
+  });
+  input.addEventListener("beforeinput", (event) => {
+    if (event.inputType !== "insertLineBreak" && event.inputType !== "insertParagraph") return;
+    if (Date.now() - lastTextEnterAt < 120) {
+      event.preventDefault();
+      return;
+    }
+    if (event.isComposing) return;
+    if (enterFromText(input)) event.preventDefault();
   });
   row.append(input);
   return row;

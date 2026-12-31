@@ -436,6 +436,33 @@ try {
   await browser.waitFor(`window.__mock.storage.keys().some((key) => key.startsWith('note:') && window.__mock.storage.get(key).title === '整篇测试' && window.__mock.storage.get(key).kind === 'text' && window.__mock.storage.get(key).text.includes('\\n\\n'))`, 6000);
   assert(true, "free note keeps blank lines and saves as a text note");
   assert(await browser.evaluate("!document.querySelector('#format-bar').hidden"), "the format bar is available while editing a free note");
+  const textEnter = async (value, caret = value.length, shift = false) =>
+    browser.evaluate(`(() => {
+      const el = document.querySelector('.text-input');
+      el.value = ${JSON.stringify(value)};
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.focus();
+      el.setSelectionRange(${caret}, ${caret});
+      el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', shiftKey: ${shift}, bubbles: true, cancelable: true }));
+      return { value: el.value, caret: el.selectionStart };
+    })()`);
+  let entered = await textEnter("- 第一项");
+  assert(entered.value === "- 第一项\n- " && entered.caret === "- 第一项\n- ".length, "Enter continues a bullet list in a free note");
+  entered = await textEnter("1. 第一项");
+  assert(entered.value === "1. 第一项\n2. " && entered.caret === "1. 第一项\n2. ".length, "Enter continues a numbered list in a free note and counts up");
+  entered = await textEnter("- [ ] 第一项");
+  assert(entered.value === "- [ ] 第一项\n- [ ] " && entered.caret === "- [ ] 第一项\n- [ ] ".length, "Enter continues a checkbox list in a free note");
+  entered = await textEnter("- 第一项", "- 第一项".length, true);
+  assert(entered.value === "- 第一项\n" && entered.caret === "- 第一项\n".length, "Shift+Enter in a free note inserts a plain line break");
+  entered = await textEnter("- ");
+  assert(entered.value === "" && entered.caret === 0, "Enter on an empty list item leaves the list in a free note");
+  entered = await textEnter("普通文字");
+  assert(entered.value === "普通文字", "Enter outside a list in a free note is left to the text box");
+  await browser.evaluate(`(() => {
+    const el = document.querySelector('.text-input');
+    el.value = ${JSON.stringify(freeText)};
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
   await browser.setViewport(390, 500, 2, true);
   await browser.wait(300);
   assert(await browser.evaluate("document.documentElement.classList.contains('kb-open')"), "the page notices a shrunken viewport while typing");

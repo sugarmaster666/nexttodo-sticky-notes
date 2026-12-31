@@ -7,7 +7,7 @@
 - 位置：`D:\dph_workspace\NextToDo插件开发\stickynote`
 - 仓库：https://github.com/sugarmaster666/nexttodo-sticky-notes
 - 插件名：**便签 / Sticky Notes**，作者 `sugarmaster666`
-- **当前版本：v1.10.2**（`v1.10.2` tag 随本次发布推送）：再次调整真机“键盘弹出但无光标”的顺序——新建便签渲染时先不聚焦输入框，让 NextTodo 的 `ui.showKeyboard` 先看到宿主 activeElement 是 body 并执行 `frame.focus()`；插件监听 iframe `focus`，并在约 50ms 后兜底聚焦输入框，宿主 `showKeyboard` Promise 完成时再收尾；不再依赖 `document.hasFocus()`。v1.10.0/1.10.1 包含：标签自定义颜色/默认无色/新添加与展示流程、多选和单条分享、列表筛选/排序/滚动记忆、修复进页二次重画和 iframe 焦点恢复；开发依赖 `@nexttodo/plugin` 为 `^1.11.0`；本地测试 211 项通过。
+- **当前版本：v1.10.3**（`v1.10.3` tag 随本次发布推送）：整篇便签的列表项（无序、有序、勾选框）里按回车会续写下一项，空列表项回车退出列表，`Shift+Enter` 为普通换行；`enterFromText()`/`commitTextEdit()`/`newlineFromText()` 同时监听 `keydown` 与 `beforeinput`（移动端输入法），并写入撤销栈。v1.10.2 修复从小组件新建便签键盘弹出但无光标（先让宿主 `frame.focus()`，再聚焦输入框，不依赖 `document.hasFocus()`）；v1.10.0/1.10.1 包含：标签自定义颜色/默认无色/新添加与展示流程、多选和单条分享、列表筛选/排序/滚动记忆、修复进页二次重画和 iframe 焦点恢复；开发依赖 `@nexttodo/plugin` 为 `^1.11.0`；本地测试 217 项通过。
 - v1.8.2 修复：就绪大按钮不再用 `--nt-primary-container` 大色块（换主题会变成刺眼整块主色），改为 `--nt-surface-container` 中性底 + `--nt-outline-variant` 描边 + `--nt-primary` 文字；本地预览新增 `preview/theme.js` 和手机外框“主题”下拉（默认紫、翡翠绿、薄荷玻璃、海洋蓝、暖阳橙、粉紫，深浅色），用 `?theme=mint` 等查看。
 - v1.8.1 修复：真机 2×2 卡片内容宽约 115px，此前 `@container (max-width: 120px)` 会把“便签”标题隐藏；已改为 `max-width: 96px`（仅 1×1 隐藏）。大按钮去掉 + 圆圈，避免 2×2 下“新建条目便签/New free note”折行；本地预览按真机 2×2 用 144×166px + `container-type: inline-size`。
 - v1.8.0 新增：利用 NextTodo 1.7 的卡片 `html` 和卡片按钮，给 2×2 卡片右上角加“条目”“整篇”两个类型按钮；在 1.7/1.8 上点类型按钮由后台把对应类型就绪，列表变成“新建条目便签/新建整篇便签”的大按钮，再点卡片（大按钮）直接进入对应编辑器（最少 2 次点击）；再点一次同一个类型按钮取消回列表。**NextTodo 1.9 起支持 `data-open`/`data-item`**：点类型按钮直接打开对应新建编辑器，不再需要第二次点击；旧版回退继续保留。
@@ -63,6 +63,7 @@
   - 拖动排序：**按住手柄直接拖，不等待长按**；被拖条目跟随手指，其他条目让位，靠近上下边缘自动滚动；键盘聚焦手柄可用 ↑/↓
 - **整篇便签**：
   - 编辑时一个大 textarea，回车就是换行，保留空行，Markdown 工具栏照常可用
+  - 列表项（`-`/`*`/`+`、`1.`、`- [ ]`）里按回车会续写下一项（有序列表加一，勾选框重置为空），空列表项按回车退出列表；`Shift+Enter` 只是普通换行。实现在 `enterFromText()`，同时监听 `keydown` 与 `beforeinput`（移动端输入法），并记录撤销快照
   - 查看时整篇一个 `nt-markdown`，无条目分隔/手柄/菜单；空内容显示提示
   - 无“添加条目”按钮
 - 在便签 `…` 菜单里可以用 `convertKind()` 在两种类型之间转换；整篇转条目不保留空行
@@ -140,7 +141,7 @@
 | `preview/theme.js` | 预览主题预设（默认紫、翡翠绿、薄荷玻璃、海洋蓝、暖阳橙、粉紫，含浅/深色）；`?theme=mint&dark=1` 通过 `--nt-*` 设置变量，`phone.html` 的主题下拉也用这份 |
 | `preview/components.js` | mock `nt-button`、`nt-icon`、`nt-empty`、`nt-markdown` 等 |
 | `preview/serve.mjs` | 本地预览 HTTP 服务（默认 127.0.0.1:5173） |
-| `preview/test.mjs` | headless Chrome 功能测试（当前 211 项，含卡片发布、颜色排序、1.9 `data-open` 直达编辑器、item 消费后清地址/切标签回来不重开、`showKeyboard` 调用及模拟宿主失焦后输入框恢复焦点、旧版就绪大按钮与取消切换、重复点同一 item、切语言不误触发、字体 `display:block` 改 `swap`、标签默认/自定义色/选择器新建/管理删除/卡片与筛选条着色、多选/单条分享与退出多选、列表筛选/排序/滚动跨页面重建恢复、2×2 标题、中性大按钮、主题切换、`card.action`/`card.refresh` 预览） |
+| `preview/test.mjs` | headless Chrome 功能测试（当前 217 项，含卡片发布、颜色排序、1.9 `data-open` 直达编辑器、item 消费后清地址/切标签回来不重开、`showKeyboard` 调用及模拟宿主失焦后输入框恢复焦点、旧版就绪大按钮与取消切换、重复点同一 item、切语言不误触发、字体 `display:block` 改 `swap`、标签默认/自定义色/选择器新建/管理删除/卡片与筛选条着色、多选/单条分享与退出多选、列表筛选/排序/滚动跨页面重建恢复、整篇便签列表回车续写与 Shift+Enter 普通换行、2×2 标题、中性大按钮、主题切换、`card.action`/`card.refresh` 预览） |
 | `preview/shots.mjs` | 生成根目录 5 张打包截图 + `preview/out/` 布局/主题截图 |
 | `preview/widget.html` | 模拟手机桌面“插件卡片”小组件：shadow root + `cards.css` 画 `card:quick` 的 `html`；默认按 1.9 处理 `[data-open]`（带 `item` 打开 `page.html`），勾选“模拟旧版”或 `?legacy=1` 时只处理 `[data-action]`，通过隐藏的 `preview/background.html` 跑真实后台 `card.action`/`card.refresh` |
 | `preview/cdp.mjs` | 启动 Chrome/Edge CDP 与本地服务器 |
@@ -188,7 +189,7 @@ npm run dev         # NextTodo 开发者模式服务，http://127.0.0.1:5174/
 ```powershell
 npm run build
 node preview/build.mjs
-node preview/test.mjs        # 当前 211 项
+node preview/test.mjs        # 当前 217 项
 npm run check -- --strict
 node preview/shots.mjs       # 重新生成根目录 5 张截图和 preview/out
 ```
