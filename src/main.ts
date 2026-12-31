@@ -207,14 +207,19 @@ function requestKeyboard(field?: TextField | null): void {
   const selection = field ? ([field.selectionStart, field.selectionEnd] as const) : null;
   let frames = 0;
   let done = false;
-  let armed = false;
+  let allowFocus = false;
   let cleanupTimer: number | undefined;
+  let armTimer: number | undefined;
   const cleanup = (): void => {
     done = true;
     window.removeEventListener("focus", onFocus);
     if (cleanupTimer !== undefined) {
       clearTimeout(cleanupTimer);
       cleanupTimer = undefined;
+    }
+    if (armTimer !== undefined) {
+      clearTimeout(armTimer);
+      armTimer = undefined;
     }
   };
   const restoreSelection = (): void => {
@@ -243,22 +248,30 @@ function requestKeyboard(field?: TextField | null): void {
     if (settle) cleanup();
   };
   const onFocus = (): void => {
-    armed = true;
+    allowFocus = true;
     putBack(true);
   };
   const keepFocus = () => {
     if (done) return;
-    putBack(armed);
+    if (allowFocus) putBack(false);
     if (!done && ++frames < 30) requestAnimationFrame(keepFocus);
   };
   window.addEventListener("focus", onFocus, { once: true });
   requestAnimationFrame(keepFocus);
+  // If the frame was already focused (the + button inside the plugin), no focus event comes:
+  // focus the field shortly after the host has had its message, while it still waits for a text editor.
+  armTimer = window.setTimeout(() => {
+    armTimer = undefined;
+    if (done) return;
+    allowFocus = true;
+    putBack(false);
+  }, 50);
   cleanupTimer = window.setTimeout(() => {
     if (!done) cleanup();
   }, 1200);
   void keyboard.call(nt.ui).then(
     () => {
-      armed = true;
+      allowFocus = true;
       putBack(true);
     },
     () => {},
@@ -1016,7 +1029,7 @@ function openEditor(id: string, fresh = false): void {
   if (noteMode === "edit" && entries.length === 0) entries = [""];
   activeEntry = 0;
   editDomDirty = true;
-  pendingFocus = noteMode === "edit" ? { index: 0, start: entries[0].length, end: entries[0].length } : null;
+  pendingFocus = noteMode === "edit" && !fresh ? { index: 0, start: entries[0].length, end: entries[0].length } : null;
   clearUndo();
   if (saveTimer !== undefined) {
     clearTimeout(saveTimer);
@@ -1045,7 +1058,10 @@ function openEditor(id: string, fresh = false): void {
   render();
   if (fresh && noteMode === "edit") {
     const active = document.activeElement;
-    requestKeyboard(active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement ? active : null);
+    const field =
+      entryInput(activeEntry) ??
+      (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement ? active : ui.titleInput);
+    requestKeyboard(field);
   }
   if (note.deleted === null) {
     requestAnimationFrame(() => {

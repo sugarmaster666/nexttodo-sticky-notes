@@ -7,7 +7,7 @@
 - 位置：`D:\dph_workspace\NextToDo插件开发\stickynote`
 - 仓库：https://github.com/sugarmaster666/nexttodo-sticky-notes
 - 插件名：**便签 / Sticky Notes**，作者 `sugarmaster666`
-- **当前版本：v1.10.1**（`v1.10.1` tag 随本次发布推送）：v1.10.0 的内容保持不变；进一步修复真机从小组件新建便签时键盘弹出但无光标——`requestKeyboard(field)` 不再依赖 `document.hasFocus()`，改为监听 iframe 的 `focus`、逐帧观察、并在宿主 `showKeyboard` Promise 完成前持续把失焦的输入框放回（包括恢复选区），避免宿主延后聚焦 frame 时过早停止。v1.10.0 包含：标签自定义颜色/默认无色/新添加与展示流程、多选和单条分享、列表筛选/排序/滚动记忆、修复进页二次重画；开发依赖 `@nexttodo/plugin` 为 `^1.11.0`；本地测试 211 项通过。
+- **当前版本：v1.10.2**（`v1.10.2` tag 随本次发布推送）：再次调整真机“键盘弹出但无光标”的顺序——新建便签渲染时先不聚焦输入框，让 NextTodo 的 `ui.showKeyboard` 先看到宿主 activeElement 是 body 并执行 `frame.focus()`；插件监听 iframe `focus`，并在约 50ms 后兜底聚焦输入框，宿主 `showKeyboard` Promise 完成时再收尾；不再依赖 `document.hasFocus()`。v1.10.0/1.10.1 包含：标签自定义颜色/默认无色/新添加与展示流程、多选和单条分享、列表筛选/排序/滚动记忆、修复进页二次重画和 iframe 焦点恢复；开发依赖 `@nexttodo/plugin` 为 `^1.11.0`；本地测试 211 项通过。
 - v1.8.2 修复：就绪大按钮不再用 `--nt-primary-container` 大色块（换主题会变成刺眼整块主色），改为 `--nt-surface-container` 中性底 + `--nt-outline-variant` 描边 + `--nt-primary` 文字；本地预览新增 `preview/theme.js` 和手机外框“主题”下拉（默认紫、翡翠绿、薄荷玻璃、海洋蓝、暖阳橙、粉紫，深浅色），用 `?theme=mint` 等查看。
 - v1.8.1 修复：真机 2×2 卡片内容宽约 115px，此前 `@container (max-width: 120px)` 会把“便签”标题隐藏；已改为 `max-width: 96px`（仅 1×1 隐藏）。大按钮去掉 + 圆圈，避免 2×2 下“新建条目便签/New free note”折行；本地预览按真机 2×2 用 144×166px + `container-type: inline-size`。
 - v1.8.0 新增：利用 NextTodo 1.7 的卡片 `html` 和卡片按钮，给 2×2 卡片右上角加“条目”“整篇”两个类型按钮；在 1.7/1.8 上点类型按钮由后台把对应类型就绪，列表变成“新建条目便签/新建整篇便签”的大按钮，再点卡片（大按钮）直接进入对应编辑器（最少 2 次点击）；再点一次同一个类型按钮取消回列表。**NextTodo 1.9 起支持 `data-open`/`data-item`**：点类型按钮直接打开对应新建编辑器，不再需要第二次点击；旧版回退继续保留。
@@ -106,7 +106,7 @@
 
 - 撤销按钮（向左转的箭头）可撤销工具栏操作和打字输入；连续打字约 900ms 合并为一步；视图里勾选复选框也进撤销栈
 - 工具栏输入通过 `programmaticInput` 避免把工具栏操作产生的 input 事件重复记入撤销栈
-- 新建便签（`createNote()` → `openEditor(fresh=true)`）打开后调用 `requestKeyboard(field)`：通过 `nt.ui.showKeyboard()`（NextTodo 1.10+）让 Android 自动弹出输入法；旧宿主没有该函数时安全跳过。NextTodo 新版 `ui.showKeyboard` 会先 `frame.focus()` 再弹键盘，这可能让 iframe 内刚聚焦的输入框失焦（键盘弹出但无光标）。插件不再依赖 `document.hasFocus()`：监听 iframe `focus`，同时逐帧检查（最多 30 帧），只要输入框 `isConnected` 且 activeElement 是 body/null 就重新聚焦并恢复选区；宿主 Promise 完成（键盘已上来）后再做一次收尾。用户主动点到别的输入框时立即停止，不抢焦点。点铅笔编辑已有便签（`enterEditMode`）仍不自动弹键盘。
+- 新建便签（`createNote()` → `openEditor(fresh=true)`）打开后调用 `requestKeyboard(field)`：通过 `nt.ui.showKeyboard()`（NextTodo 1.10+）让 Android 自动弹出输入法；旧宿主没有该函数时安全跳过。NextTodo 新版 `ui.showKeyboard` 只在宿主 activeElement 是 body/null 时先 `frame.focus()`；因此新建便签渲染时**先不聚焦输入框**（`pendingFocus` 对 fresh 置空），让宿主先聚焦 iframe，再监听 iframe `focus` 聚焦输入框；同时有 50ms 兜底定时器（`+` 按钮场景 iframe 已聚焦不会再有 focus 事件）和逐帧检查（最多 30 帧），宿主 `showKeyboard` Promise 完成（键盘已上来）后再收尾。不依赖 `document.hasFocus()`；用户主动点到别的输入框时立即停止，不抢焦点。点铅笔编辑已有便签（`enterEditMode`）仍不自动弹键盘。
 - 宿主 NextTodo 1.7.1448+ 会把手机自带字体以 `display: block` 加载，最多等 0.8 秒才换 `swap`（`apps/web/src/plugins/client.ts` 的 `FONTS_MS`，commit `d6907e6`），在 Android 自定义字体手机上打开插件页会让 iframe 内文字先隐去约 0.5 秒（宿主标题“便签”不隐去）。`src/main.ts` 启动时 `showTextBeforeFontsLoad()` 把 `display: block` 的 `FontFace` 改成 `swap`，让文字先用回退字体显示、字体好了再换；只改 `block` 的 face，不动主题字体。
 - 键盘弹出时：条目和整篇编辑页的底部格式工具栏都会**随键盘上浮**，但按钮做成 38px 紧凑高度；用户之前要求过这样（宿主底部导航插件改不了）
 - 搜索时键盘弹出会隐藏 `+`（`.kb-open #fab`）
