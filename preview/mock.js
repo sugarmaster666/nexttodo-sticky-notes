@@ -385,10 +385,14 @@
       },
       async showKeyboard() {
         mock.keyboardCalls += 1;
-        // NextTodo focuses the plugin's frame before raising the keyboard, which can drop the
-        // focused field inside it. Simulate that so the plugin has to put the cursor back.
+        // NextTodo focuses the plugin's frame a moment after the call, which can drop the focused
+        // field inside it. Simulate the delay so the plugin cannot restore once and stop too early.
+        await new Promise((resolve) => setTimeout(resolve, 30));
         const active = document.activeElement;
         if (active instanceof HTMLElement) active.blur();
+        // The host resolves once the keyboard is up, well after focusing the frame; the field must be
+        // focused again before that, or the phone shows a keyboard with no cursor.
+        await new Promise((resolve) => setTimeout(resolve, 300));
       },
       async go(page, options = {}) {
         if (page !== "page" || options?.id !== "notes") return;

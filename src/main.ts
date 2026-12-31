@@ -206,33 +206,63 @@ function requestKeyboard(field?: TextField | null): void {
   if (typeof keyboard !== "function") return;
   const selection = field ? ([field.selectionStart, field.selectionEnd] as const) : null;
   let frames = 0;
-  let restored = false;
-  const restore = (): boolean => {
-    if (!field || !field.isConnected) return true;
-    const active = document.activeElement;
-    if (active === field) {
-      restored = true;
-      return true;
+  let done = false;
+  let armed = false;
+  let cleanupTimer: number | undefined;
+  const cleanup = (): void => {
+    done = true;
+    window.removeEventListener("focus", onFocus);
+    if (cleanupTimer !== undefined) {
+      clearTimeout(cleanupTimer);
+      cleanupTimer = undefined;
     }
-    if (active !== null && active !== document.body) return true;
-    field.focus({ preventScroll: true });
-    if (document.activeElement !== field) return false;
-    if (selection) {
-      const max = field.value.length;
-      field.setSelectionRange(Math.min(selection[0] ?? max, max), Math.min(selection[1] ?? max, max));
-    }
-    restored = true;
-    return true;
   };
-  const keepFocus = () => {
-    if (!field || !field.isConnected) return;
-    if (!restored && document.hasFocus() && restore()) {
+  const restoreSelection = (): void => {
+    if (!field || !selection) return;
+    const max = field.value.length;
+    field.setSelectionRange(Math.min(selection[0] ?? max, max), Math.min(selection[1] ?? max, max));
+  };
+  const putBack = (settle: boolean): void => {
+    if (!field || !field.isConnected) {
+      cleanup();
       return;
     }
-    if (++frames < 20) requestAnimationFrame(keepFocus);
+    const active = document.activeElement;
+    if (active === field) {
+      if (settle) cleanup();
+      return;
+    }
+    if (active !== null && active !== document.body) {
+      // The user has already moved to another field; don't steal their focus.
+      cleanup();
+      return;
+    }
+    field.focus({ preventScroll: true });
+    if (document.activeElement !== field) return;
+    restoreSelection();
+    if (settle) cleanup();
   };
+  const onFocus = (): void => {
+    armed = true;
+    putBack(true);
+  };
+  const keepFocus = () => {
+    if (done) return;
+    putBack(armed);
+    if (!done && ++frames < 30) requestAnimationFrame(keepFocus);
+  };
+  window.addEventListener("focus", onFocus, { once: true });
   requestAnimationFrame(keepFocus);
-  void keyboard.call(nt.ui).then(() => restore(), () => {});
+  cleanupTimer = window.setTimeout(() => {
+    if (!done) cleanup();
+  }, 1200);
+  void keyboard.call(nt.ui).then(
+    () => {
+      armed = true;
+      putBack(true);
+    },
+    () => {},
+  );
 }
 
 function errorCode(error: unknown): string | undefined {
