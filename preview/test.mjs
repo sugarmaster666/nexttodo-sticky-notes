@@ -1153,11 +1153,11 @@ try {
   await browser.navigate(`${server.url}/preview/page.html?fresh=1&demo=1&lang=zh`);
   await browser.waitFor("document.querySelectorAll('.note-card').length > 0");
   await browser.navigate(`${server.url}/preview/settings.html?lang=zh&chrome=1`);
-  await browser.waitFor("document.querySelector('#columns') && document.querySelector('#card-height') && document.querySelector('#entry-height') && document.querySelector('#pin-style') && document.querySelector('#bullet-style') && document.querySelector('#new-note')");
+  await browser.waitFor("document.querySelector('#columns') && document.querySelector('#card-height') && document.querySelector('#tag-layout') && document.querySelector('#show-untagged') && document.querySelector('#entry-height') && document.querySelector('#pin-style') && document.querySelector('#bullet-style') && document.querySelector('#new-note')");
   assert((await count("nt-card")) === 4, "the settings page shows the note wall, entry, card-content and new-note groups");
   assert(
     await browser.evaluate(
-      "document.querySelector('#columns').value === 'auto' && document.querySelector('#card-height').value === 'standard' && document.querySelector('#entry-height').value === 'medium' && document.querySelector('#pin-style').value === 'text' && document.querySelector('#bullet-style').value === 'compact' && document.querySelector('#new-note').value === 'ask'",
+      "document.querySelector('#columns').value === 'auto' && document.querySelector('#card-height').value === 'standard' && document.querySelector('#tag-layout').value === 'scroll' && document.querySelector('#show-untagged').value === 'show' && document.querySelector('#entry-height').value === 'medium' && document.querySelector('#pin-style').value === 'text' && document.querySelector('#bullet-style').value === 'compact' && document.querySelector('#new-note').value === 'ask'",
     ),
     "the settings page starts with the default display settings",
   );
@@ -1172,17 +1172,19 @@ try {
     })()`);
   await setPref("#columns", "3");
   await setPref("#card-height", "compact");
+  await setPref("#tag-layout", "wrap");
+  await setPref("#show-untagged", "hide");
   await setPref("#entry-height", "large");
   await setPref("#pin-style", "icon");
   await setPref("#bullet-style", "standard");
   await setPref("#new-note", "entries");
   await browser.waitFor(`(() => {
     const p = JSON.parse(localStorage.getItem('sticky-preview:ui:prefs') || "{}");
-    return p.columns === "3" && p.cardHeight === "compact" && p.entryHeight === "large" && p.pinStyle === "icon" && p.compactBullets === false && p.newNote === "entries";
+    return p.columns === "3" && p.cardHeight === "compact" && p.tagLayout === "wrap" && p.showUntagged === false && p.entryHeight === "large" && p.pinStyle === "icon" && p.compactBullets === false && p.newNote === "entries";
   })()`);
   const savedPrefs = await prefs();
   assert(
-    savedPrefs.columns === "3" && savedPrefs.entryHeight === "large" && savedPrefs.cardHeight === "compact" && savedPrefs.pinStyle === "icon" && savedPrefs.compactBullets === false && savedPrefs.newNote === "entries",
+    savedPrefs.columns === "3" && savedPrefs.entryHeight === "large" && savedPrefs.cardHeight === "compact" && savedPrefs.tagLayout === "wrap" && savedPrefs.showUntagged === false && savedPrefs.pinStyle === "icon" && savedPrefs.compactBullets === false && savedPrefs.newNote === "entries",
     "all display settings are saved from the settings page",
   );
 
@@ -1190,7 +1192,7 @@ try {
   await browser.waitFor("document.querySelector('#columns option')?.textContent === 'Auto'");
   assert(
     await browser.evaluate(
-      "[...document.querySelectorAll('#columns option')].map((o) => o.textContent).join('|') === 'Auto|2 columns|3 columns|4 columns' && [...document.querySelectorAll('#pin-style option')].map((o) => o.textContent).join('|') === 'Word + icon|Icon only' && [...document.querySelectorAll('#bullet-style option')].map((o) => o.textContent).join('|') === 'Compact|Standard'",
+      "[...document.querySelectorAll('#columns option')].map((o) => o.textContent).join('|') === 'Auto|2 columns|3 columns|4 columns' && [...document.querySelectorAll('#tag-layout option')].map((o) => o.textContent).join('|') === 'Horizontal scroll|Show all' && [...document.querySelectorAll('#show-untagged option')].map((o) => o.textContent).join('|') === 'Show|Hide' && [...document.querySelectorAll('#pin-style option')].map((o) => o.textContent).join('|') === 'Word + icon|Icon only' && [...document.querySelectorAll('#bullet-style option')].map((o) => o.textContent).join('|') === 'Compact|Standard'",
     ),
     "the settings page switches to English",
   );
@@ -1208,6 +1210,10 @@ try {
   await browser.navigate(`${server.url}/preview/page.html?demo=1&lang=zh&chrome=1`);
   await browser.waitFor("document.querySelectorAll('.note-card').length > 0");
   assert(await browser.evaluate("document.documentElement.dataset.columns === '3'"), "the notes page applies the saved column setting");
+  assert(await browser.evaluate("document.documentElement.dataset.tagLayout === 'wrap'"), "the notes page applies the expanded tag layout");
+  assert(await browser.evaluate("getComputedStyle(document.querySelector('#chips')).flexWrap === 'wrap'"), "the expanded tag layout wraps tags onto multiple rows");
+  assert(await browser.evaluate("(() => { const chips = document.querySelector('#chips'); return chips.scrollWidth <= chips.clientWidth + 1; })()"), "the expanded tag layout needs no horizontal scrolling");
+  assert(await browser.evaluate("[...document.querySelectorAll('#chips .chip')].every((el) => !el.textContent.includes('未分类'))"), "hiding untagged removes its filter chip");
   assert(
     await browser.evaluate("getComputedStyle(document.querySelector('#grid')).gridTemplateColumns.split(' ').length === 3"),
     "three-column cards are laid out in three columns",
@@ -1302,12 +1308,14 @@ try {
   await click("#reset-settings");
   await browser.waitFor(`(() => {
     const p = JSON.parse(localStorage.getItem('sticky-preview:ui:prefs') || "{}");
-    return p.columns === "auto" && p.entryHeight === "medium" && p.newNote === "ask" && p.cardHeight === "standard" && p.pinStyle === "text" && p.compactBullets === true;
+    return p.columns === "auto" && p.entryHeight === "medium" && p.newNote === "ask" && p.cardHeight === "standard" && p.pinStyle === "text" && p.compactBullets === true && p.tagLayout === "scroll" && p.showUntagged === true;
   })()`);
   assert((await prefs()).newNote === "ask", "restoring defaults also returns to asking for the new-note type");
   await browser.navigate(`${server.url}/preview/page.html?demo=1&lang=zh`);
   await browser.waitFor("document.querySelectorAll('.note-card').length > 0");
   assert(await browser.evaluate("document.documentElement.dataset.columns === 'auto'"), "the restored defaults are applied to the notes page");
+  assert(await browser.evaluate("document.documentElement.dataset.tagLayout === 'scroll'"), "the restored tag layout is applied");
+  assert(await browser.evaluate("[...document.querySelectorAll('#chips .chip')].some((el) => el.textContent.includes('未分类'))"), "the restored settings show the untagged filter again");
   assert(await browser.evaluate("getComputedStyle(document.querySelector('.note-card')).height === '156px'"), "the restored card height is applied");
   assert(await browser.evaluate("document.querySelector('.note-card .pin-mark').textContent.includes('置顶')"), "the restored pinned marker shows its word again");
   assert(
@@ -1372,6 +1380,8 @@ try {
   await browser.waitFor("document.querySelector('#overlay').hidden");
   const chipTags = () => browser.evaluate("[...document.querySelectorAll('#chips .chip.tag-tint')].map((el) => el.textContent.trim())");
   assert(JSON.stringify(await chipTags()) === JSON.stringify(["乙", "丙", "甲"]), "dragging a tag reorders the filter chips");
+  const chipLabels = () => browser.evaluate("[...document.querySelectorAll('#chips .chip')].map((el) => el.textContent.trim()).filter((text) => text !== '标签')");
+  assert(JSON.stringify(await chipLabels()) === JSON.stringify(["全部", "乙", "丙", "甲", "未分类"]), "the untagged filter sits after all tags");
   await browser.navigate(`${server.url}/preview/page.html?lang=zh`);
   await browser.waitFor("document.querySelectorAll('.note-card').length === 4");
   assert(JSON.stringify(await chipTags()) === JSON.stringify(["乙", "丙", "甲"]), "tag order survives a page rebuild");

@@ -426,7 +426,8 @@ async function loadListUi(): Promise<void> {
 
 function savedListFilter(): string {
   const saved = listUi.filter;
-  if (saved === "all" || saved === "none") return saved;
+  if (saved === "all") return saved;
+  if (saved === "none") return displayPrefs.showUntagged ? saved : "all";
   return saved && tagOf(saved) ? saved : "all";
 }
 
@@ -954,9 +955,11 @@ function attachNoteDragHandle(handle: HTMLButtonElement, cell: HTMLElement, inde
 function renderChips(): void {
   const chips: HTMLElement[] = [];
   chips.push(makeChip(S.all, null, filter === "all", () => selectFilter("all"), false));
-  chips.push(makeChip(S.untagged, null, filter === "none", () => selectFilter("none")));
   for (const tag of sortedTags()) {
     chips.push(makeChip(tag.name, tag.color, filter === tag.id, () => selectFilter(tag.id), true, true));
+  }
+  if (displayPrefs.showUntagged) {
+    chips.push(makeChip(S.untagged, null, filter === "none", () => selectFilter("none")));
   }
   chips.push(makeAddChip(S.tags, () => openTagSheet()));
   ui.chips.replaceChildren(...chips);
@@ -1094,6 +1097,10 @@ function noteCard(note: Note, index: number, list: Note[]): HTMLElement {
 
 function renderList(): void {
   if (filter !== "all" && filter !== "none" && !tagOf(filter)) filter = "all";
+  if (filter === "none" && !displayPrefs.showUntagged) {
+    filter = "all";
+    if (view === "list") listUi.filter = "all";
+  }
   renderChips();
   const list = visibleNotes();
   if (selecting) {

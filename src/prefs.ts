@@ -4,6 +4,7 @@ export type EntryHeight = "small" | "medium" | "large" | "custom";
 export type NewNoteDefault = "ask" | "entries" | "text";
 export type CardHeight = "compact" | "standard" | "relaxed";
 export type PinStyle = "text" | "icon";
+export type TagLayout = "scroll" | "wrap";
 
 export interface DisplayPrefs {
   columns: NoteColumns;
@@ -13,6 +14,8 @@ export interface DisplayPrefs {
   cardHeight: CardHeight;
   pinStyle: PinStyle;
   compactBullets: boolean;
+  tagLayout: TagLayout;
+  showUntagged: boolean;
 }
 
 export const PREFS_KEY = "ui:prefs";
@@ -25,6 +28,8 @@ export const DEFAULT_PREFS: DisplayPrefs = {
   cardHeight: "standard",
   pinStyle: "text",
   compactBullets: true,
+  tagLayout: "scroll",
+  showUntagged: true,
 };
 
 const COLUMN_VALUES: NoteColumns[] = ["auto", "2", "3", "4"];
@@ -32,6 +37,7 @@ const HEIGHT_VALUES: EntryHeight[] = ["small", "medium", "large", "custom"];
 const NEW_NOTE_VALUES: NewNoteDefault[] = ["ask", "entries", "text"];
 const CARD_HEIGHT_VALUES: CardHeight[] = ["compact", "standard", "relaxed"];
 const PIN_STYLE_VALUES: PinStyle[] = ["text", "icon"];
+const TAG_LAYOUT_VALUES: TagLayout[] = ["scroll", "wrap"];
 
 export const MIN_CUSTOM_HEIGHT = 16;
 export const MAX_CUSTOM_HEIGHT = 120;
@@ -58,6 +64,8 @@ export function normalizePrefs(raw: unknown): DisplayPrefs {
     cardHeight: oneOf(value.cardHeight, CARD_HEIGHT_VALUES, DEFAULT_PREFS.cardHeight),
     pinStyle: oneOf(value.pinStyle, PIN_STYLE_VALUES, DEFAULT_PREFS.pinStyle),
     compactBullets: value.compactBullets !== false,
+    tagLayout: oneOf(value.tagLayout, TAG_LAYOUT_VALUES, DEFAULT_PREFS.tagLayout),
+    showUntagged: value.showUntagged !== false,
   };
 }
 
@@ -105,6 +113,7 @@ export function applyDisplayPrefs(prefs: DisplayPrefs): void {
   root.dataset.cardHeight = prefs.cardHeight;
   root.dataset.pinStyle = prefs.pinStyle;
   root.dataset.compactBullets = String(prefs.compactBullets);
+  root.dataset.tagLayout = prefs.tagLayout;
   root.style.setProperty("--entry-row-height", `${entryRowHeight(prefs)}px`);
   root.style.setProperty("--entry-line-height", String(entryLineHeight(prefs)));
   root.style.setProperty("--card-height", `${cardHeightPx(prefs)}px`);

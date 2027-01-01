@@ -7,7 +7,8 @@
 - 位置：`D:\dph_workspace\NextToDo插件开发\stickynote`
 - 仓库：https://github.com/sugarmaster666/nexttodo-sticky-notes
 - 插件名：**便签 / Sticky Notes**，作者 `sugarmaster666`
-- **当前版本：v1.12.0**（`v1.12.0` tag 随本次发布推送）：标签管理和便签墙新增拖曳排序。标签管理列表每行左侧有拖动手柄，拖动可调整标签顺序，顺序同时作用于顶部筛选 chips；便签墙排序菜单新增“手动排序”，在该模式下卡片右上角出现拖动手柄，可拖动调整顺序，置顶便签仍固定在最前，未置顶便签不能拖到置顶区；两者都支持聚焦手柄后用方向键移动。标签顺序存同步 `nt.storage` 的 `tagOrder`，便签顺序存 `noteOrder`；`ui:list.sort` 按设备记住手动排序模式；导入/导出保留顺序。本地测试 266 项通过，`npm run check -- --strict` 通过；开发依赖 `@nexttodo/plugin` 为 `^1.12.0`。
+- **当前版本：v1.13.0**（`v1.13.0` tag 随本次发布推送）：设置页的便签墙卡片新增“列表标签显示方式”和“未分类筛选”。标签显示方式可选“横向滑动”（默认，保持单行）或“全部展开”（换行显示所有标签，避免标签多时横向找）；“未分类”是特殊筛选不是真实标签，不能参与排序，默认排在所有标签之后，同时提供“显示/隐藏”开关，隐藏后列表页不再显示它且便签标签不变。偏好存 `ui:prefs` 的 `tagLayout`/`showUntagged`，默认 `scroll`/`true`。本地测试 273 项通过，`npm run check -- --strict` 通过；开发依赖 `@nexttodo/plugin` 为 `^1.12.0`。
+- 上一版 v1.12.0：标签管理和便签墙新增拖曳排序。标签管理列表每行左侧有拖动手柄，拖动可调整标签顺序，顺序同时作用于顶部筛选 chips；便签墙排序菜单新增“手动排序”，在该模式下卡片右上角出现拖动手柄，可拖动调整顺序，置顶便签仍固定在最前，未置顶便签不能拖到置顶区；两者都支持聚焦手柄后用方向键移动。标签顺序存同步 `nt.storage` 的 `tagOrder`，便签顺序存 `noteOrder`；`ui:list.sort` 按设备记住手动排序模式；导入/导出保留顺序。当时本地测试 266 项通过。
 - 上一版 v1.11.1：移除插件自己画的返回按钮（#back-btn），返回统一用 NextTodo 宿主的返回（手机左上角“‹ 便签”、电脑标题上方路径）；保留 `nt.ui.onBack` 返回层，详情返回列表、编辑先退出编辑。置顶标记选“仅图标”时，卡片和便签详情页的置顶按钮都只显示旗子图标，隐藏“置顶/已置顶”文字（aria-label/title 仍在）。
 - v1.11.0：新增设置页，支持便签墙列数（自动/2/3/4）、卡片高度（紧凑/标准/宽松）、条目行高（小/中/大/自定义 16–120px）、置顶标记（文字+图标/仅图标）、无序列表符号（紧凑/标准）、点 `+` 的默认新建类型和恢复默认；条目便签每行右侧改为紧凑竖排三点（保留 44px 触控区）；卡片预览与详情默认使用紧凑内联圆点（`• `），少占左侧缩进，显示层转换不修改保存的 Markdown，整篇便签不自动加圆点；桌面小组件压缩标题行并把“条目/整篇”按钮改成长方形，给最近便签列表多留空间。（v1.11.0 曾加过插件自己的返回箭头，v1.11.1 已因与宿主重复而移除。）
 - 上一版 v1.10.3：整篇便签的列表项（无序、有序、勾选框）里按回车会续写下一项，空列表项回车退出列表，`Shift+Enter` 为普通换行；`enterFromText()`/`commitTextEdit()`/`newlineFromText()` 同时监听 `keydown` 与 `beforeinput`（移动端输入法），并写入撤销栈。v1.10.2 修复从小组件新建便签键盘弹出但无光标（先让宿主 `frame.focus()`，再聚焦输入框，不依赖 `document.hasFocus()`）；v1.10.0/1.10.1 包含：标签自定义颜色/默认无色/新添加与展示流程、多选和单条分享、列表筛选/排序/滚动记忆、修复进页二次重画和 iframe 焦点恢复。
@@ -51,7 +52,7 @@
   - 回收站：恢复、彻底删除（带确认）
   - 分享调用 `nt.device.share`，内容与单条“复制文本”一致（正文，不含标题；多条用空行分隔）；不可用时退回复制；完成后自动退出多选
 - 新建便签：点 `+` 先弹选择面板：**条目便签** 或 **整篇便签**
-- 设置页：`settings.html`（`plugin.json` 的 `settings`）；便签页标题旁由宿主显示齿轮，电脑端也可从插件详情页进入。显示偏好存在 `nt.storage` 的 `ui:prefs`，跨设备同步；支持便签墙列数（自动/2/3/4）、卡片高度（紧凑/标准/宽松）、条目行高（小/中/大/自定义）、置顶标记（文字+图标/仅图标）、无序列表符号（紧凑/标准）、`+` 默认类型（每次选择/条目/整篇），并可恢复默认
+- 设置页：`settings.html`（`plugin.json` 的 `settings`）；便签页标题旁由宿主显示齿轮，电脑端也可从插件详情页进入。显示偏好存在 `nt.storage` 的 `ui:prefs`，跨设备同步；支持便签墙列数（自动/2/3/4）、卡片高度（紧凑/标准/宽松）、列表标签显示方式（横向滑动/全部展开）、未分类筛选（显示/隐藏）、条目行高（小/中/大/自定义）、置顶标记（文字+图标/仅图标）、无序列表符号（紧凑/标准）、`+` 默认类型（每次选择/条目/整篇），并可恢复默认
 - 条目便签查看模式每行右侧的菜单是竖排三点（自绘 SVG），按钮视觉宽 32px、`::before` 扩展到 44px 触控区
 - 便签详情/编辑页不再有插件自己的返回按钮；返回统一用宿主：手机左上角“‹ 便签”、电脑标题上方路径。编辑时宿主返回先退出编辑，再返回列表（`registerBack` 的 `editorDrop`/`editLayerDrop`）
 - 便签详情 `…` 菜单：归档/取消归档、复制文本、分享、转为整篇/条目便签、移到回收站；回收站内有恢复/彻底删除
@@ -138,7 +139,7 @@
 | `index.html` | 页面骨架：`#bar`（搜索/选择栏/排序/标签/更多等）、`#list-view`（chips、grid、empty、选择操作栏）、`#editor-view`（tag-picker、meta、note-paper、entries、format-bar、editor-foot）、`#fab`、`#overlay` 弹层 |
 | `settings.html` | 设置页骨架，只放 `#settings` 和 `src/settings.ts` |
 | `src/main.ts` | 主逻辑：渲染、编辑、撤销、标签、多选、分享、拖拽、弹层、导入导出、键盘/视口监听；`handleCardItem`/`contextShape`/`clearHostItem` 处理卡片 `data-item` 直达并清掉宿主 item，`requestKeyboard(field)` 调 `nt.ui.showKeyboard()` 并在宿主聚焦 iframe 后恢复输入框焦点，`showTextBeforeFontsLoad` 缓解等字体的文字隐藏；标签选择/管理/表单/颜色状态、`shareNotes`、列表状态 `ui:list` 都在这里 |
-| `src/prefs.ts` | 显示偏好：`ui:prefs` 的读写/归一化，`columns`/`entryHeight`/`entryHeightCustom`/`newNote`，以及把行高写入 CSS 变量的 `applyDisplayPrefs()` |
+| `src/prefs.ts` | 显示偏好：`ui:prefs` 的读写/归一化，`columns`/`entryHeight`/`entryHeightCustom`/`newNote`/`cardHeight`/`pinStyle`/`compactBullets`/`tagLayout`/`showUntagged`，以及把行高、标签布局写入 CSS 变量/根节点 dataset 的 `applyDisplayPrefs()` |
 | `src/settings.ts` / `src/settings.css` | 设置页逻辑与样式：便签墙、条目便签、卡片内容、新建便签四组设置，自定义行高滑杆、行高预览、恢复默认；使用 `nt-card`/`nt-segmented`/`nt-button`，只写 `nt.storage` |
 | `src/color.ts` | 颜色工具：`COLORS`、`NoteColor`/`TagColor`、预设色近似 hex、`parseHex`、`paintColor`、`colorOrder`、`nearestPreset`、HSV/RGB 转换 |
 | `src/picker.ts` | 标签自定义颜色选择器：SV 方块、色相条、十六进制输入，返回可 `setValue` 的 DOM 组件 |
@@ -151,7 +152,7 @@
 | `preview/theme.js` | 预览主题预设（默认紫、翡翠绿、薄荷玻璃、海洋蓝、暖阳橙、粉紫，含浅/深色）；`?theme=mint&dark=1` 通过 `--nt-*` 设置变量，`phone.html` 的主题下拉也用这份 |
 | `preview/components.js` | mock `nt-button`、`nt-icon`、`nt-empty`、`nt-markdown`、`nt-card`、`nt-segmented` 等 |
 | `preview/serve.mjs` | 本地预览 HTTP 服务（默认 127.0.0.1:5173） |
-| `preview/test.mjs` | headless Chrome 功能测试（当前 266 项，含卡片发布、颜色排序、1.9 `data-open` 直达编辑器、item 消费后清地址/切标签回来不重开、`showKeyboard` 调用及模拟宿主失焦后输入框恢复焦点、旧版就绪大按钮与取消切换、重复点同一 item、切语言不误触发、字体 `display:block` 改 `swap`、标签默认/自定义色/选择器新建/管理删除/卡片与筛选条着色、标签拖曳与键盘排序、便签手动拖曳/键盘排序与置顶边界、多选/单条分享与退出多选、列表筛选/排序/滚动跨页面重建恢复、整篇便签列表回车续写与 Shift+Enter 普通换行、2×2 标题与长方形按钮、中性大按钮、主题切换、`card.action`/`card.refresh` 预览、设置页全部显示偏好、紧凑列表与数据不变、竖排三点与宿主返回） |
+| `preview/test.mjs` | headless Chrome 功能测试（当前 273 项，含卡片发布、颜色排序、1.9 `data-open` 直达编辑器、item 消费后清地址/切标签回来不重开、`showKeyboard` 调用及模拟宿主失焦后输入框恢复焦点、旧版就绪大按钮与取消切换、重复点同一 item、切语言不误触发、字体 `display:block` 改 `swap`、标签默认/自定义色/选择器新建/管理删除/卡片与筛选条着色、标签拖曳与键盘排序、便签手动拖曳/键盘排序与置顶边界、标签全部展开/隐藏未分类/未分类默认最后、多选/单条分享与退出多选、列表筛选/排序/滚动跨页面重建恢复、整篇便签列表回车续写与 Shift+Enter 普通换行、2×2 标题与长方形按钮、中性大按钮、主题切换、`card.action`/`card.refresh` 预览、设置页全部显示偏好、紧凑列表与数据不变、竖排三点与宿主返回） |
 | `preview/shots.mjs` | 生成根目录 5 张打包截图 + `preview/out/` 布局/主题/设置页/宽屏详情截图 |
 | `preview/widget.html` | 模拟手机桌面“插件卡片”小组件：shadow root + `cards.css` 画 `card:quick` 的 `html`；默认按 1.9 处理 `[data-open]`（带 `item` 打开 `page.html`），勾选“模拟旧版”或 `?legacy=1` 时只处理 `[data-action]`，通过隐藏的 `preview/background.html` 跑真实后台 `card.action`/`card.refresh` |
 | `preview/cdp.mjs` | 启动 Chrome/Edge CDP 与本地服务器 |
@@ -229,6 +230,7 @@ node preview/shots.mjs       # 重新生成根目录 5 张截图和 preview/out
 - 排序按钮只在主列表右上角显示；归档/回收站保持自己的排序
 - 拖拽排序不要改回“点击手柄打开菜单/上下移”；条目菜单里已移除上下移
 - 标签和便签的拖曳排序用独立的手柄按钮（不能把 `<button>` 嵌套在便签卡片或标签行按钮里）；便签手动排序是排序菜单里的一个模式，不要做成拖动就悄悄改排序模式。置顶便签始终在未置顶便签之前，拖拽/键盘移动都要限制在各自分组内。
+- 列表标签默认仍是一行横向滑动；“全部展开”是换行显示所有标签的替代模式（用户要的是一眼看到所有标签，不一定非要缩略图）。未分类是特殊筛选、不是真实标签，不能参与标签排序，默认排在所有标签之后；用“未分类筛选”的显示/隐藏开关处理，不要把它塞进标签排序里。
 - 标签面板默认显示列表，打开时不自动聚焦/弹键盘；点“新建标签”或搜索新名字后才打开表单并聚焦名称；新建默认选“默认”色；保存后回到列表（用户 2026-12-31 要求参考本体优化添加流程，覆盖了旧版“打开就显示表单、必须选颜色、留在表单”的做法）
 - 分享必须和单条“复制文本”一致：只分享 `note.text`（正文，不含标题），多条用空行分隔；多选分享完成后必须退出多选（用户明确要求，不要只分享不退出）。宿主没有分享/分享不支持时退回复制。
 - 列表筛选/排序/滚动要按设备记住；NextTodo 切页重建插件页的行为仍在，插件无法阻止，只能恢复状态；不要把筛选/排序存到 `nt.storage`（那会跨设备同步），用 `nt.device.storage` 的 `ui:list`。

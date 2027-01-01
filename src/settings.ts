@@ -14,6 +14,7 @@ import {
   type NewNoteDefault,
   type NoteColumns,
   type PinStyle,
+  type TagLayout,
 } from "./prefs";
 
 const found = document.querySelector<HTMLElement>("#settings");
@@ -116,6 +117,10 @@ function syncControls(): void {
   if (columns) columns.setAttribute("value", prefs.columns);
   const cardHeight = root.querySelector<HTMLElement>("#card-height");
   if (cardHeight) cardHeight.setAttribute("value", prefs.cardHeight);
+  const tagLayout = root.querySelector<HTMLElement>("#tag-layout");
+  if (tagLayout) tagLayout.setAttribute("value", prefs.tagLayout);
+  const showUntagged = root.querySelector<HTMLElement>("#show-untagged");
+  if (showUntagged) showUntagged.setAttribute("value", prefs.showUntagged ? "show" : "hide");
   const height = root.querySelector<HTMLElement>("#entry-height");
   if (height) height.setAttribute("value", prefs.entryHeight);
   const newNote = root.querySelector<HTMLElement>("#new-note");
@@ -162,6 +167,26 @@ function build(): void {
     (value) => updatePrefs({ cardHeight: value }),
   );
   wall.append(block(S.settingsCardHeight, S.settingsCardHeightHint, cardHeight));
+  const tagLayout = segmented<TagLayout>(
+    "tag-layout",
+    [
+      { value: "scroll", label: S.tagLayoutScroll },
+      { value: "wrap", label: S.tagLayoutWrap },
+    ],
+    prefs.tagLayout,
+    (value) => updatePrefs({ tagLayout: value }),
+  );
+  wall.append(block(S.settingsTagLayout, S.settingsTagLayoutHint, tagLayout));
+  const showUntagged = segmented<"show" | "hide">(
+    "show-untagged",
+    [
+      { value: "show", label: S.untaggedShow },
+      { value: "hide", label: S.untaggedHide },
+    ],
+    prefs.showUntagged ? "show" : "hide",
+    (value) => updatePrefs({ showUntagged: value === "show" }),
+  );
+  wall.append(block(S.settingsUntagged, S.settingsUntaggedHint, showUntagged));
   root.append(wall);
 
   const height = segmented<EntryHeight>(
@@ -278,6 +303,8 @@ function setOptionLabels(id: string, labels: string[]): void {
 function renderText(): void {
   setOptionLabels("columns", [S.columnsAuto, S.columns2, S.columns3, S.columns4]);
   setOptionLabels("card-height", [S.cardHeightCompact, S.cardHeightStandard, S.cardHeightRelaxed]);
+  setOptionLabels("tag-layout", [S.tagLayoutScroll, S.tagLayoutWrap]);
+  setOptionLabels("show-untagged", [S.untaggedShow, S.untaggedHide]);
   setOptionLabels("entry-height", [S.heightSmall, S.heightMedium, S.heightLarge, S.heightCustom]);
   setOptionLabels("pin-style", [S.pinText, S.pinIcon]);
   setOptionLabels("bullet-style", [S.bulletsCompact, S.bulletsStandard]);
@@ -287,6 +314,8 @@ function renderText(): void {
   const titleTexts = [
     S.settingsColumns,
     S.settingsCardHeight,
+    S.settingsTagLayout,
+    S.settingsUntagged,
     S.settingsEntryHeight,
     S.settingsPinMark,
     S.settingsBullets,
@@ -295,6 +324,8 @@ function renderText(): void {
   const subTexts = [
     S.settingsColumnsHint,
     S.settingsCardHeightHint,
+    S.settingsTagLayoutHint,
+    S.settingsUntaggedHint,
     S.settingsEntryHeightHint,
     S.settingsPinMarkHint,
     S.settingsBulletsHint,
