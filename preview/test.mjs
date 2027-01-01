@@ -1183,6 +1183,14 @@ try {
 
   await browser.navigate(`${server.url}/preview/page.html?demo=1&lang=zh&open=note&chrome=1`);
   await browser.waitFor(`document.querySelector('#app')?.dataset.view === "note-view"`);
+  assert(
+    await browser.evaluate(`(() => {
+      const pin = document.querySelector('#pin-btn');
+      const label = pin.querySelector('#pin-label');
+      return pin.classList.contains('icon-only') && label.hidden && getComputedStyle(label).display === 'none' && pin.innerText.trim() === '' && pin.getAttribute('aria-label') === '置顶';
+    })()`),
+    "the icon-only pinned marker also hides the word in the note detail",
+  );
   assert(await browser.evaluate("getComputedStyle(document.querySelector('.entry')).minHeight === '68px'"), "the large entry height reaches the note view");
   assert(
     await browser.evaluate(
@@ -1191,19 +1199,19 @@ try {
     "each entry uses a vertical three-dot menu",
   );
   assert(await browser.evaluate("document.querySelector('.entry-menu').getBoundingClientRect().width === 32"), "the entry menu takes less horizontal room");
-  assert(await browser.evaluate("!document.querySelector('#back-btn').hidden"), "the note view shows its own back button");
-  await click("#back-btn");
+  assert(await browser.evaluate("document.querySelector('#back-btn') === null"), "the note view has no duplicate in-page back button");
+  await browser.evaluate("window.__mock.back()");
   await browser.waitFor(`document.querySelector('#app')?.dataset.view === "list"`);
-  assert(true, "the in-page back button returns from a note to the list");
+  assert(true, "the host back layer returns from a note to the list");
 
   await browser.evaluate("document.querySelector('.note-card').click()");
   await browser.waitFor(`document.querySelector('#app')?.dataset.view === "note-view"`);
   await click("#mode-btn");
   await browser.waitFor(`document.querySelector('#app')?.dataset.view === "note-edit"`);
-  await click("#back-btn");
+  await browser.evaluate("window.__mock.back()");
   await browser.waitFor(`document.querySelector('#app')?.dataset.view === "note-view"`);
-  assert(true, "the in-page back button leaves editing before leaving the note");
-  await click("#back-btn");
+  assert(true, "the host back layer leaves editing before leaving the note");
+  await browser.evaluate("window.__mock.back()");
   await browser.waitFor(`document.querySelector('#app')?.dataset.view === "list"`);
 
   await click("#fab");

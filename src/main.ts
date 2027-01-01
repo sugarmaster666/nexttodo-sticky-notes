@@ -59,8 +59,6 @@ const ui = {
   selectClose: $("#select-close"),
   selectCount: $("#select-count"),
   selectAll: $<HTMLButtonElement>("#select-all"),
-  backBtn: $<HTMLButtonElement>("#back-btn"),
-  backLabel: $("#back-label"),
   titleInput: $<HTMLInputElement>("#title-input"),
   pin: $("#pin-btn"),
   pinLabel: $("#pin-label"),
@@ -488,9 +486,6 @@ function applyStaticText(): void {
   ui.tagsBtn.title = S.tags;
   ui.moreBtn.setAttribute("aria-label", S.more);
   ui.moreBtn.title = S.more;
-  ui.backBtn.setAttribute("aria-label", S.backToNotes);
-  ui.backBtn.title = S.backToNotes;
-  ui.backLabel.textContent = S.title;
   ui.fab.setAttribute("aria-label", S.newNote);
   ui.fab.title = S.newNote;
   ui.sheetClose.setAttribute("aria-label", S.close);
@@ -516,7 +511,6 @@ function renderHeader(): void {
     ui.app.dataset.view = noteMode === "edit" ? "note-edit" : "note-view";
     ui.selectBar.hidden = true;
     ui.searchRow.hidden = true;
-    ui.backBtn.hidden = false;
     ui.titleInput.hidden = false;
     ui.sortBtn.hidden = true;
     ui.tagsBtn.hidden = true;
@@ -531,6 +525,9 @@ function renderHeader(): void {
       ui.pin.setAttribute("aria-pressed", String(pinned));
       ui.pin.setAttribute("aria-label", pinned ? S.unpin : S.pin);
       ui.pin.title = pinned ? S.unpin : S.pin;
+      const iconOnly = displayPrefs.pinStyle === "icon";
+      ui.pin.classList.toggle("icon-only", iconOnly);
+      ui.pinLabel.hidden = iconOnly;
       ui.pinLabel.textContent = pinned ? S.pinnedOn : S.pin;
       const editing = noteMode === "edit";
       ui.modeIcon.setAttribute("name", editing ? "check" : "pencil");
@@ -545,7 +542,6 @@ function renderHeader(): void {
   if (selecting) {
     ui.searchRow.hidden = true;
     ui.titleInput.hidden = true;
-    ui.backBtn.hidden = true;
     ui.sortBtn.hidden = true;
     ui.tagsBtn.hidden = true;
     ui.moreBtn.hidden = true;
@@ -555,7 +551,6 @@ function renderHeader(): void {
   }
   ui.searchRow.hidden = false;
   ui.titleInput.hidden = true;
-  ui.backBtn.hidden = true;
   ui.sortBtn.hidden = view !== "list";
   ui.tagsBtn.hidden = view !== "list";
   ui.moreBtn.hidden = false;
@@ -1154,16 +1149,6 @@ function closeEditorInternal(persist = true): void {
   ui.editorView.hidden = true;
   ui.listView.hidden = false;
   render();
-}
-
-/** The in-page back button: editing goes back to the note view, viewing goes back to the list. */
-function leaveNote(): void {
-  if (editingId === null) return;
-  if (noteMode === "edit" && editingNote()?.deleted === null) {
-    exitEditMode(false);
-    return;
-  }
-  closeEditorInternal(true);
 }
 
 function splitEntries(text: string): string[] {
@@ -3217,7 +3202,6 @@ function setView(next: "list" | "archive" | "trash"): void {
 /* ------------------------------------------------------------------ events */
 
 ui.pin.addEventListener("click", togglePin);
-ui.backBtn.addEventListener("click", leaveNote);
 ui.sortBtn.addEventListener("click", () => void openSortMenu());
 ui.selectClose.addEventListener("click", () => stopSelecting());
 ui.selectAll.addEventListener("click", () => {
