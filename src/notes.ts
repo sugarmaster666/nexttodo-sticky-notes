@@ -186,14 +186,86 @@ const ENTRY_TASK = /^(\s*)([-*+]|\d+[.)])\s+\[([ xX])\]\s*/;
 const ENTRY_ORDERED = /^\s*\d+[.)]\s+/;
 const ENTRY_UNORDERED = /^\s*[-*+]\s+/;
 
+/** A list line with its marker pulled in to a single inline bullet; checkboxes stay Markdown so they still render. */
+function compactBulletLine(line: string): string {
+  const bullet = line.match(/^(\s*)[-*+]\s+(.*)$/);
+  if (!bullet || /^\[[ xX]\]\s/.test(bullet[2])) return line;
+  return `${bullet[1].replace(/ /g, "\u00a0")}• ${bullet[2]}`;
+}
+
+/** Unordered list markers drawn as compact inline bullets, for display only; stored Markdown is never changed. */
+export function compactUnordered(text: string): string {
+  let fence = "";
+  return text
+    .split(/\r?\n/)
+    .map((line) => {
+      const trimmed = line.trimStart();
+      const marker = trimmed.startsWith("```") ? "```" : trimmed.startsWith("~~~") ? "~~~" : "";
+      if (fence) {
+        if (marker === fence) fence = "";
+        return line;
+      }
+      if (marker) {
+        fence = marker;
+        return line;
+      }
+      return compactBulletLine(line);
+    })
+    .join("\n");
+}
+
+/** Keeps the original text while taking a checkbox tick from a compactly displayed copy. */
+export function mergeCheckboxChange(original: string, changed: string): string {
+  const originalLines = original.split(/\r?\n/);
+  const changedLines = changed.split(/\r?\n/);
+  if (originalLines.length !== changedLines.length) return original;
+  return originalLines
+    .map((line, index) => {
+      const next = changedLines[index];
+      if (line === next) return line;
+      return ENTRY_TASK.test(line) && ENTRY_TASK.test(next) ? next : line;
+    })
+    .join("\n");
+}
+
+export interface PreviewOptions {
+  compactBullets?: boolean;
+}
+
 /** The start of a note for a card that renders Markdown: a few lines, each kept short, with a bullet on plain entries. */
-export function previewMarkdown(text: string, kind: NoteKind = "text"): string {
+export function previewMarkdown(text: string, kind: NoteKind = "text", options: PreviewOptions = {}): string {
+  const compact = options.compactBullets === true;
   const lines = text
     .split(/\r?\n/)
     .filter((line) => line.trim() !== "")
     .slice(0, 6);
   const shorten = (line: string) => (line.length > 200 ? `${line.slice(0, 200)}…` : line);
-  if (kind !== "entries") return lines.map(shorten).join("\n");
+  if (kind !== "entries") {
+    const out = lines.map(shorten).join("\n");
+    return compact ? compactUnordered(out) : out;
+  }
+  if (compact) {
+    const out: string[] = [];
+    for (const line of lines) {
+      const task = line.match(ENTRY_TASK);
+      if (task) {
+        const marker = /^[-*+]$/.test(task[2]) ? "-" : task[2];
+        out.push(shorten(`${task[1]}${marker} [${task[3]}] ${line.slice(task[0].length)}`));
+        continue;
+      }
+      if (ENTRY_ORDERED.test(line)) {
+        out.push(shorten(line));
+        continue;
+      }
+      const bullet = line.match(/^(\s*)[-*+]\s+(.*)$/);
+      if (bullet) {
+        out.push(shorten(`${bullet[1].replace(/ /g, "\u00a0")}• ${bullet[2]}`));
+        continue;
+      }
+      out.push(shorten(`• ${line.replace(/^\s+/, "")}`));
+    }
+    return out.join("\n");
+  }
   const hasTask = lines.some((line) => ENTRY_TASK.test(line));
   const out: string[] = [];
   for (const line of lines) {

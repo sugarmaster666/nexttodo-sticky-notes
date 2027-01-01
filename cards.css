@@ -12,8 +12,8 @@
   flex: none;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  min-height: 32px;
+  gap: 4px;
+  min-height: 28px;
 }
 
 .sn-title {
@@ -31,15 +31,18 @@
 .sn-types {
   display: flex;
   flex: none;
-  gap: 4px;
+  gap: 3px;
 }
 
 .sn-type {
   display: grid;
   flex: none;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  box-sizing: border-box;
+  width: auto;
+  min-width: 34px;
+  height: 28px;
+  padding: 0 7px;
   border-radius: var(--nt-radius-button, 10px);
   background: var(--nt-surface-container);
   color: var(--nt-text-variant);
@@ -59,7 +62,7 @@
   flex: 1;
   flex-direction: column;
   min-height: 0;
-  margin-top: 4px;
+  margin-top: 2px;
   overflow: hidden;
 }
 
@@ -67,9 +70,9 @@
   display: flex;
   flex: none;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   min-width: 0;
-  height: 19px;
+  height: 18px;
 }
 
 .sn-dot {
@@ -84,8 +87,8 @@
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  font-size: 14px;
-  line-height: 19px;
+  font-size: 13px;
+  line-height: 18px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -93,8 +96,8 @@
 .sn-empty {
   padding-top: 2px;
   color: var(--nt-text-variant);
-  font-size: 14px;
-  line-height: 19px;
+  font-size: 13px;
+  line-height: 18px;
 }
 
 .sn-go {
@@ -115,7 +118,7 @@
   text-align: center;
 }
 
-/* Two 32px type buttons plus the 12px title need about 98px; only a 1×1 card falls below this. */
+/* Two rectangular type buttons plus the 12px title need about 106px; only a 1×1 card falls below this. */
 @container (max-width: 96px) {
   .sn-title {
     display: none;

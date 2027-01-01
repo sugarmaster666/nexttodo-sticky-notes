@@ -2,5 +2,6 @@ node_modules/
 dist/
 preview/out/
 preview/page.html
+preview/settings.html
 preview/panel.html
 preview/background.html

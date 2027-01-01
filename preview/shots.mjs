@@ -66,6 +66,8 @@ try {
   await shot("phone-en.png", "/preview/page.html?demo=1&lang=en&chrome=1", { ready: `document.querySelectorAll('.note-card').length > 0` });
   await shot("phone-empty.png", "/preview/page.html?fresh=1&lang=zh&chrome=1", { ready: `!document.querySelector('#empty').hidden` });
   await shot("phone-tags.png", "/preview/page.html?demo=1&lang=zh&open=tags&chrome=1", { ready: `!document.querySelector('#overlay').hidden` });
+  await shot("phone-settings.png", "/preview/settings.html?lang=zh&chrome=1", { ready: `document.querySelectorAll('nt-card').length === 4` });
+  await shot("phone-settings-dark.png", "/preview/settings.html?lang=zh&dark=1&chrome=1", { ready: `document.querySelectorAll('nt-card').length === 4` });
   await shot("phone-note.png", "/preview/page.html?demo=1&lang=zh&open=note&chrome=1", { ready: `document.querySelector('#app').dataset.view === "note-view"` });
   await shot("phone-note-dark.png", "/preview/page.html?demo=1&lang=zh&dark=1&open=note&chrome=1", { ready: `document.querySelector('#app').dataset.view === "note-view"` });
   await shot("phone-editor-dark.png", "/preview/page.html?demo=1&lang=zh&dark=1&open=editor&chrome=1", { ready: `document.querySelector('#app').dataset.view === "note-edit"` });
@@ -75,6 +77,7 @@ try {
   await shot("widget-preview.png", "/preview/widget.html?lang=zh", { ready: "document.querySelector('#quick-card')?.shadowRoot?.querySelector('.sn')" });
   await shot("widget-preview-dark.png", "/preview/widget.html?lang=zh&dark=1", { ready: "document.querySelector('#quick-card')?.shadowRoot?.querySelector('.sn')" });
   await shot("wide-light.png", "/preview/page.html?demo=1&lang=zh&wide=1", { width: 1100, height: 760, scale: 1, mobile: false, ready: `document.querySelectorAll('.note-card').length > 0` });
+  await shot("wide-note.png", "/preview/page.html?demo=1&lang=zh&wide=1&open=note", { width: 1100, height: 760, scale: 1, mobile: false, ready: `document.querySelector('#app').dataset.view === "note-view"` });
 } finally {
   await browser.close();
   await server.close();

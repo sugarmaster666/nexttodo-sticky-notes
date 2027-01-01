@@ -15,6 +15,7 @@ const backgroundHead = `<script src="./mock.js"></script>`;
 
 for (const [from, to, head] of [
   ["index.html", "page.html", pageHead],
+  ["settings.html", "settings.html", pageHead],
   ["background.html", "background.html", backgroundHead],
 ]) {
   const source = readFileSync(join(root, "dist", "plugin", from), "utf8");

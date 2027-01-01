@@ -99,6 +99,7 @@
         <button type="button" data-view="note">查看便签</button>
         <button type="button" data-view="editor">编辑便签</button>
         <button type="button" data-view="tags">标签</button>
+        <button type="button" data-view="settings">设置</button>
         <button type="button" data-view="widget">小组件</button>
       </nav>
       <label><input id="dark" type="checkbox" /> 深色</label>
@@ -143,6 +144,13 @@
           const widget = new URLSearchParams({ lang: lang.value, theme: theme.value });
           if (dark.checked) widget.set("dark", "1");
           frame.src = `/preview/widget.html?${widget.toString()}`;
+          return;
+        }
+        if (view === "settings") {
+          hint.textContent = "这是插件设置页的模拟预览：便签墙列数、条目行高和点 + 时的默认类型都会立即写入本机预览数据；返回列表页即可看到效果。";
+          const settings = new URLSearchParams({ lang: lang.value, theme: theme.value });
+          if (dark.checked) settings.set("dark", "1");
+          frame.src = `/preview/settings.html?${settings.toString()}`;
           return;
         }
         hint.textContent = "需要触摸手势（长按拖拽、多选）时，可在电脑浏览器开发者工具里开启设备触摸模拟；测试脚本本身按手机触屏事件运行。";

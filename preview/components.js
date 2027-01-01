@@ -80,6 +80,79 @@
   );
 
   define(
+    "nt-card",
+    ["label"],
+    (h) => {
+      const label = (h.getAttribute("label") ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;");
+      return `<div class="label"${label ? "" : " hidden"}>${label}</div><div class="card"><slot></slot></div>`;
+    },
+    `:host { display: block; margin-inline: var(--nt-card-margin); }
+     .label { margin: 0 4px 6px; color: var(--nt-text-variant); font-size: 13px; }
+     .label[hidden] { display: none; }
+     .card { overflow: hidden; border-radius: var(--nt-radius); background: var(--nt-group); box-shadow: var(--nt-card-edge); }`,
+  );
+
+  class NtSegmented extends HTMLElement {
+    static observedAttributes = ["value"];
+    root;
+
+    get value() {
+      return this.getAttribute("value") ?? "";
+    }
+
+    set value(value) {
+      this.setAttribute("value", value);
+    }
+
+    connectedCallback() {
+      if (this.root) return;
+      this.root = this.attachShadow({ mode: "open" });
+      this.root.innerHTML = `<style>
+        :host { display: inline-flex; }
+        .seg { position: relative; flex: 1; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+        .seg::before { content: ""; position: absolute; top: 4px; bottom: 4px; left: 0; width: calc(100% / var(--n)); border-radius: var(--nt-radius-button); background: var(--nt-primary-container); transform: translateX(calc(var(--i) * 100%)); transition: transform .18s ease; }
+        .seg:not(:has(.on))::before { opacity: 0; }
+        button { position: relative; min-width: 0; min-height: 40px; padding: 0 10px; border: 0; background: none; color: var(--nt-text-variant); font: inherit; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+        button.on { color: var(--nt-on-primary-container); font-weight: 600; }
+        button:focus-visible { outline: 2px solid var(--nt-primary); outline-offset: -2px; }
+      </style><div class="seg"></div>`;
+      this.root.addEventListener("click", (event) => {
+        const button = event.target instanceof Element ? event.target.closest("button") : null;
+        if (!button || button.dataset.value === this.value) return;
+        this.value = button.dataset.value;
+        this.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      new MutationObserver(() => this.draw()).observe(this, { childList: true, subtree: true, characterData: true });
+      this.draw();
+    }
+
+    attributeChangedCallback() {
+      this.mark();
+    }
+
+    draw() {
+      if (!this.root) return;
+      const seg = this.root.querySelector(".seg");
+      const options = [...this.querySelectorAll("option")];
+      seg.innerHTML = options.map((option) => `<button type="button" data-value="${option.value.replace(/"/g, "&quot;")}">${(option.textContent ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;")}</button>`).join("");
+      seg.style.setProperty("--n", String(Math.max(options.length, 1)));
+      this.mark();
+    }
+
+    mark() {
+      if (!this.root) return;
+      const buttons = [...this.root.querySelectorAll("button")];
+      for (const button of buttons) {
+        const on = button.dataset.value === this.value;
+        button.classList.toggle("on", on);
+        button.setAttribute("aria-pressed", String(on));
+      }
+      this.root.querySelector(".seg")?.style.setProperty("--i", String(Math.max(0, buttons.findIndex((button) => button.dataset.value === this.value))));
+    }
+  }
+  customElements.define("nt-segmented", NtSegmented);
+
+  define(
     "nt-empty",
     ["icon"],
     (h) => `${h.hasAttribute("icon") ? svg(h.getAttribute("icon"), 40) : ""}<div class="title"><slot></slot></div><div class="sub"><slot name="sub"></slot></div>`,

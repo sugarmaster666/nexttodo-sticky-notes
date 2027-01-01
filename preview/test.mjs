@@ -51,6 +51,10 @@ const get = (key) =>
   browser.evaluate(
     `(() => { const value = localStorage.getItem("sticky-preview:" + ${JSON.stringify(key)}); return value == null ? undefined : JSON.parse(value); })()`,
   );
+const prefs = () =>
+  browser.evaluate(
+    `(() => { const value = localStorage.getItem("sticky-preview:ui:prefs"); return value == null ? undefined : JSON.parse(value); })()`,
+  );
 const count = (selector) => browser.evaluate(`document.querySelectorAll(${JSON.stringify(selector)}).length`);
 const view = () => browser.evaluate("document.querySelector('#app')?.dataset.view");
 const entryValues = () => browser.evaluate(`[...document.querySelectorAll('.entry-input')].map((el) => el.value)`);
@@ -241,9 +245,9 @@ try {
   assert(await browser.evaluate("getComputedStyle(document.querySelector('.note-card')).height === '156px'"), "cards have a fixed height");
   assert(await browser.evaluate("document.querySelector('.note-card .note-text').tagName === 'NT-MARKDOWN'"), "card preview renders Markdown");
   assert(await browser.evaluate("document.querySelector('.note-card .note-text').getAttribute('text').includes('- [x] 任务一')"), "card preview keeps the Markdown source of the note");
-  assert(await browser.evaluate("document.querySelector('.note-card .note-text').getAttribute('text') === '- [x] 任务一\\n* 第二条便签'"), "card preview bullets plain entries and keeps existing list markers");
+  assert(await browser.evaluate("document.querySelector('.note-card .note-text').getAttribute('text') === '- [x] 任务一\\n• 第二条便签'"), "card preview uses compact bullets for plain entries");
   await browser.waitFor("document.querySelector('.note-card .note-text').shadowRoot !== null");
-  assert(await browser.evaluate("[...document.querySelector('.note-card .note-text').shadowRoot.querySelectorAll('ul:not(.tasks) li')].some((el) => el.textContent.includes('第二条便签'))"), "plain entries render in their own bullet list beside checkboxes");
+  assert(await browser.evaluate("document.querySelector('.note-card .note-text').shadowRoot.textContent.includes('• 第二条便签')"), "the compact bullet renders as inline text beside checkboxes");
 
   // A title-only note is saved, shown and can be opened again.
   await startNote("条目便签");
@@ -476,6 +480,10 @@ try {
   await browser.waitFor(`document.querySelector('#app')?.dataset.view === "note-view"`);
   assert((await count("#entries-view .text-body")) === 1, "a free note shows one rendered body");
   assert((await count("#entries-view .entry")) === 0, "a free note has no entry rows");
+  assert(
+    await browser.evaluate("document.querySelector('#entries-view .text-body').getAttribute('text') === '第一段\\n\\n第二段'"),
+    "a free note view does not add entry bullets",
+  );
   await browser.evaluate("window.__mock.back()");
   await browser.waitFor(`document.querySelector('#app')?.dataset.view === "list"`);
   assert(await browser.evaluate(`[...document.querySelectorAll('.note-card')].find((el) => el.textContent.includes('整篇测试')).querySelector('.note-text').getAttribute('text') === '第一段\\n第二段'`), "free note card preview does not add entry bullets");
@@ -786,21 +794,29 @@ try {
       const card = [...document.querySelectorAll('.note-card')].find((el) => el.textContent.includes(${JSON.stringify(title)}));
       return card ? card.querySelector('.note-text').getAttribute('text') : null;
     })()`);
-  assert((await previewOf("有序混合")) === "1. 有序项\n- 普通项", "ordered list beside plain entries keeps the plain bullet");
-  assert((await previewOf("勾选混合")) === "- [ ] 勾选项\n* 原有圆点\n* 普通项", "plain and existing bullet entries move to a separate list beside checkboxes");
+  assert((await previewOf("有序混合")) === "1. 有序项\n• 普通项", "ordered list beside plain entries keeps the compact bullet");
+  assert((await previewOf("勾选混合")) === "- [ ] 勾选项\n• 原有圆点\n• 普通项", "plain and existing bullet entries use compact bullets beside checkboxes");
   await browser.waitFor("[...document.querySelectorAll('.note-card')].every((card) => card.querySelector('.note-text')?.shadowRoot)");
   assert(
     await browser.evaluate(`(() => {
       const card = [...document.querySelectorAll('.note-card')].find((el) => el.textContent.includes('勾选混合'));
       const root = card.querySelector('.note-text').shadowRoot;
-      return root.querySelector('ul.tasks li') !== null && [...root.querySelectorAll('ul:not(.tasks) li')].map((el) => el.textContent).join('|') === '原有圆点|普通项';
+      return root.querySelector('ul.tasks li') !== null && root.textContent.includes('• 原有圆点') && root.textContent.includes('• 普通项');
     })()`),
-    "checkbox items and bullet items render as two lists in the card",
+    "checkbox items stay rendered and compact bullets stay inline in the card",
   );
 
   // Device-local list state survives NextTodo's page rebuild: sort, filter and scroll come back.
   await browser.navigate(`${server.url}/preview/page.html?fresh=1&demo=1&lang=zh&chrome=1`);
   await browser.waitFor("document.querySelectorAll('.note-card').length === 10");
+  assert(
+    await browser.evaluate(`(() => {
+      const card = [...document.querySelectorAll('.note-card')].find((el) => el.querySelector('.note-text')?.getAttribute('text')?.includes('牛奶、鸡蛋'));
+      const text = card?.querySelector('.note-text').getAttribute('text') ?? "";
+      return text.includes('牛奶、鸡蛋') && !text.startsWith("•") && !text.startsWith("- ");
+    })()`),
+    "free notes in the demo show no automatic bullets",
+  );
   await browser.evaluate("window.__mock.nextChoose = 'color'");
   await click("#sort-btn");
   await browser.wait(150);
@@ -858,6 +874,24 @@ try {
   await browser.waitFor("document.querySelector('#quick-card')?.shadowRoot?.querySelector('.sn')");
   assert(await browser.evaluate("document.querySelector('#quick-value') === null"), "widget preview keeps the heading at the top-left with no extra value line");
   assert(await browser.evaluate("getComputedStyle(document.querySelector('#quick-card').shadowRoot.querySelector('.sn-title')).display !== 'none'"), "the 2x2 card keeps its notes title beside the type buttons");
+  assert(
+    await browser.evaluate(`(() => {
+      const root = document.querySelector('#quick-card').shadowRoot;
+      const title = root.querySelector('.sn-title');
+      const buttons = [...root.querySelectorAll('.sn-type')];
+      return title.scrollWidth <= title.clientWidth + 1 && buttons.every((button) => button.getBoundingClientRect().width > button.getBoundingClientRect().height);
+    })()`),
+    "the 2x2 card shows the whole title and uses rectangular type buttons",
+  );
+  assert(
+    await browser.evaluate(`(() => {
+      const root = document.querySelector('#quick-card').shadowRoot;
+      const rows = [...root.querySelectorAll('.sn-row')];
+      const card = root.querySelector('.sn');
+      return rows.length > 0 && rows.at(-1).getBoundingClientRect().bottom <= card.getBoundingClientRect().bottom + 1;
+    })()`),
+    "the 2x2 widget shows its recent rows without clipping",
+  );
   assert((await browser.evaluate("document.querySelector('#quick-card').shadowRoot.querySelector('.sn-list').textContent")).includes("写周报"), "widget preview lists recent notes with tag-colour dots");
   assert(
     await browser.evaluate(
@@ -1065,6 +1099,193 @@ try {
   await browser.waitFor("document.querySelectorAll('.note-card').length > 0");
   assert(await browser.evaluate("window.__previewBlockFace?.display === 'swap'"), "the page shows text at once instead of waiting for the phone font");
   await browser.send("Page.removeScriptToEvaluateOnNewDocument", { identifier: fontScript.identifier });
+
+  /* ------------------------------------------------------------ settings */
+  // Start from the demo data again so the opened note and its entries are known.
+  await browser.navigate(`${server.url}/preview/page.html?fresh=1&demo=1&lang=zh`);
+  await browser.waitFor("document.querySelectorAll('.note-card').length > 0");
+  await browser.navigate(`${server.url}/preview/settings.html?lang=zh&chrome=1`);
+  await browser.waitFor("document.querySelector('#columns') && document.querySelector('#card-height') && document.querySelector('#entry-height') && document.querySelector('#pin-style') && document.querySelector('#bullet-style') && document.querySelector('#new-note')");
+  assert((await count("nt-card")) === 4, "the settings page shows the note wall, entry, card-content and new-note groups");
+  assert(
+    await browser.evaluate(
+      "document.querySelector('#columns').value === 'auto' && document.querySelector('#card-height').value === 'standard' && document.querySelector('#entry-height').value === 'medium' && document.querySelector('#pin-style').value === 'text' && document.querySelector('#bullet-style').value === 'compact' && document.querySelector('#new-note').value === 'ask'",
+    ),
+    "the settings page starts with the default display settings",
+  );
+  assert(await browser.evaluate("document.querySelector('.custom-height').hidden"), "the custom height slider stays hidden until custom is chosen");
+  const setPref = (selector, value) =>
+    browser.evaluate(`(() => {
+      const el = document.querySelector(${JSON.stringify(selector)});
+      if (!el) return false;
+      el.value = ${JSON.stringify(value)};
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+      return true;
+    })()`);
+  await setPref("#columns", "3");
+  await setPref("#card-height", "compact");
+  await setPref("#entry-height", "large");
+  await setPref("#pin-style", "icon");
+  await setPref("#bullet-style", "standard");
+  await setPref("#new-note", "entries");
+  await browser.waitFor(`(() => {
+    const p = JSON.parse(localStorage.getItem('sticky-preview:ui:prefs') || "{}");
+    return p.columns === "3" && p.cardHeight === "compact" && p.entryHeight === "large" && p.pinStyle === "icon" && p.compactBullets === false && p.newNote === "entries";
+  })()`);
+  const savedPrefs = await prefs();
+  assert(
+    savedPrefs.columns === "3" && savedPrefs.entryHeight === "large" && savedPrefs.cardHeight === "compact" && savedPrefs.pinStyle === "icon" && savedPrefs.compactBullets === false && savedPrefs.newNote === "entries",
+    "all display settings are saved from the settings page",
+  );
+
+  await browser.evaluate("window.__mock.setContext({ language: 'en' })");
+  await browser.waitFor("document.querySelector('#columns option')?.textContent === 'Auto'");
+  assert(
+    await browser.evaluate(
+      "[...document.querySelectorAll('#columns option')].map((o) => o.textContent).join('|') === 'Auto|2 columns|3 columns|4 columns' && [...document.querySelectorAll('#pin-style option')].map((o) => o.textContent).join('|') === 'Word + icon|Icon only' && [...document.querySelectorAll('#bullet-style option')].map((o) => o.textContent).join('|') === 'Compact|Standard'",
+    ),
+    "the settings page switches to English",
+  );
+  await browser.evaluate("window.__mock.setContext({ language: 'zh' })");
+  await browser.waitFor("document.querySelector('#columns option')?.textContent === '自动'");
+  await browser.evaluate(`(async () => {
+    await window.__mock.storage.set("note:standard-bullets", {
+      v: 1, id: "standard-bullets", kind: "entries", title: "标准圆点", text: "- 标准圆点条目",
+      tag: null, created: 5000, updated: 5000, pinned: false, archived: null, deleted: null,
+    });
+    return true;
+  })()`);
+  await browser.waitFor("window.__mock.storage.keys().includes('note:standard-bullets')");
+
+  await browser.navigate(`${server.url}/preview/page.html?demo=1&lang=zh&chrome=1`);
+  await browser.waitFor("document.querySelectorAll('.note-card').length > 0");
+  assert(await browser.evaluate("document.documentElement.dataset.columns === '3'"), "the notes page applies the saved column setting");
+  assert(
+    await browser.evaluate("getComputedStyle(document.querySelector('#grid')).gridTemplateColumns.split(' ').length === 3"),
+    "three-column cards are laid out in three columns",
+  );
+  assert(await browser.evaluate("getComputedStyle(document.querySelector('.note-card')).height === '132px'"), "the compact card height reaches the note wall");
+  assert(
+    await browser.evaluate(`(() => {
+      const card = [...document.querySelectorAll('.note-card')].find((el) => el.textContent.includes('每日十分钟'));
+      const pin = card?.querySelector('.pin-mark');
+      return Boolean(pin?.querySelector('nt-icon')) && !pin.textContent.includes('置顶');
+    })()`),
+    "the icon-only pinned marker replaces the word on cards",
+  );
+  assert(
+    await browser.evaluate(`(() => {
+      const card = [...document.querySelectorAll('.note-card')].find((el) => el.querySelector('.note-text')?.getAttribute('text')?.includes('标准圆点条目'));
+      return card?.querySelector('.note-text').getAttribute('text').startsWith('- 标准圆点条目');
+    })()`),
+    "the standard bullet style keeps Markdown list markers",
+  );
+
+  await browser.navigate(`${server.url}/preview/page.html?demo=1&lang=zh&open=note&chrome=1`);
+  await browser.waitFor(`document.querySelector('#app')?.dataset.view === "note-view"`);
+  assert(await browser.evaluate("getComputedStyle(document.querySelector('.entry')).minHeight === '68px'"), "the large entry height reaches the note view");
+  assert(
+    await browser.evaluate(
+      "document.querySelectorAll('.entry-menu')[0].querySelectorAll('svg circle').length === 3 && [...document.querySelectorAll('.entry-menu')[0].querySelectorAll('svg circle')].map((c) => c.getAttribute('cy')).join(',') === '5,12,19'",
+    ),
+    "each entry uses a vertical three-dot menu",
+  );
+  assert(await browser.evaluate("document.querySelector('.entry-menu').getBoundingClientRect().width === 32"), "the entry menu takes less horizontal room");
+  assert(await browser.evaluate("!document.querySelector('#back-btn').hidden"), "the note view shows its own back button");
+  await click("#back-btn");
+  await browser.waitFor(`document.querySelector('#app')?.dataset.view === "list"`);
+  assert(true, "the in-page back button returns from a note to the list");
+
+  await browser.evaluate("document.querySelector('.note-card').click()");
+  await browser.waitFor(`document.querySelector('#app')?.dataset.view === "note-view"`);
+  await click("#mode-btn");
+  await browser.waitFor(`document.querySelector('#app')?.dataset.view === "note-edit"`);
+  await click("#back-btn");
+  await browser.waitFor(`document.querySelector('#app')?.dataset.view === "note-view"`);
+  assert(true, "the in-page back button leaves editing before leaving the note");
+  await click("#back-btn");
+  await browser.waitFor(`document.querySelector('#app')?.dataset.view === "list"`);
+
+  await click("#fab");
+  await browser.waitFor(`document.querySelector('#app')?.dataset.view === "note-edit"`);
+  assert(await browser.evaluate("document.querySelector('#overlay').hidden && document.querySelector('.entry-input') !== null"), "the + button starts the default entry note without asking");
+  await browser.evaluate("window.__mock.back()");
+  await browser.waitFor(`document.querySelector('#app')?.dataset.view === "list"`);
+
+  await browser.navigate(`${server.url}/preview/settings.html?lang=zh`);
+  await browser.waitFor("document.querySelector('#entry-height')");
+  await setPref("#entry-height", "custom");
+  assert(await browser.evaluate("!document.querySelector('.custom-height').hidden"), "choosing custom reveals the height slider");
+  assert((await browser.evaluate("document.querySelector('#entry-height-custom').min")) === "16", "the custom entry height can go down to 16px");
+  await browser.evaluate(`(() => {
+    const input = document.querySelector('#entry-height-custom');
+    input.value = "16";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    return true;
+  })()`);
+  await browser.waitFor(`localStorage.getItem('sticky-preview:ui:prefs')?.includes('"entryHeightCustom":16')`);
+  await browser.navigate(`${server.url}/preview/page.html?demo=1&lang=zh&open=note`);
+  await browser.waitFor(`document.querySelector('#app')?.dataset.view === "note-view"`);
+  assert(
+    await browser.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--entry-row-height').trim() === '16px'"),
+    "a custom entry height is applied as pixels",
+  );
+  assert(
+    await browser.evaluate("getComputedStyle(document.querySelector('.entry-body nt-markdown')).lineHeight === '20.4px'"),
+    "the smallest custom row height also tightens the entry line height",
+  );
+  assert(
+    await browser.evaluate("parseFloat(getComputedStyle(document.querySelector('.entry')).height) <= 32"),
+    "the smallest custom row is more compact than the old 32px floor",
+  );
+
+  await browser.navigate(`${server.url}/preview/settings.html?lang=zh`);
+  await browser.waitFor("document.querySelector('#reset-settings')");
+  await browser.evaluate("window.__mock.confirmResult = true");
+  await click("#reset-settings");
+  await browser.waitFor(`(() => {
+    const p = JSON.parse(localStorage.getItem('sticky-preview:ui:prefs') || "{}");
+    return p.columns === "auto" && p.entryHeight === "medium" && p.newNote === "ask" && p.cardHeight === "standard" && p.pinStyle === "text" && p.compactBullets === true;
+  })()`);
+  assert((await prefs()).newNote === "ask", "restoring defaults also returns to asking for the new-note type");
+  await browser.navigate(`${server.url}/preview/page.html?demo=1&lang=zh`);
+  await browser.waitFor("document.querySelectorAll('.note-card').length > 0");
+  assert(await browser.evaluate("document.documentElement.dataset.columns === 'auto'"), "the restored defaults are applied to the notes page");
+  assert(await browser.evaluate("getComputedStyle(document.querySelector('.note-card')).height === '156px'"), "the restored card height is applied");
+  assert(await browser.evaluate("document.querySelector('.note-card .pin-mark').textContent.includes('置顶')"), "the restored pinned marker shows its word again");
+  assert(
+    await browser.evaluate(`(() => {
+      const card = [...document.querySelectorAll('.note-card')].find((el) => el.querySelector('.note-text')?.getAttribute('text')?.includes('标准圆点条目'));
+      return card?.querySelector('.note-text').getAttribute('text').startsWith('• 标准圆点条目');
+    })()`),
+    "the restored compact bullet style is applied",
+  );
+
+  await browser.evaluate(`(async () => {
+    await window.__mock.storage.set("note:compact-view", {
+      v: 1, id: "compact-view", kind: "entries", title: "紧凑圆点", text: "- 圆点条目\\n- [ ] 勾选条目",
+      tag: null, created: 5000, updated: 9999999999999, pinned: false, archived: null, deleted: null,
+    });
+    return true;
+  })()`);
+  await browser.waitFor("window.__mock.storage.keys().includes('note:compact-view')");
+  await browser.waitFor("[...document.querySelectorAll('.note-card')].some((el) => el.textContent.includes('紧凑圆点'))");
+  await browser.evaluate(`[...document.querySelectorAll('.note-card')].find((el) => el.textContent.includes('紧凑圆点')).click()`);
+  await browser.waitFor(`document.querySelector('#app')?.dataset.view === "note-view"`);
+  assert(
+    await browser.evaluate("document.querySelector('#entries-view nt-markdown').getAttribute('text') === '• 圆点条目'"),
+    "the note view draws an unordered list entry with the compact bullet",
+  );
+  await browser.waitFor("document.querySelectorAll('#entries-view nt-markdown')[1]?.shadowRoot?.querySelector('.box') !== null");
+  await browser.evaluate("document.querySelectorAll('#entries-view nt-markdown')[1].shadowRoot.querySelector('.box').click()");
+  await browser.waitFor(`window.__mock.storage.get('note:compact-view')?.text === "- 圆点条目\\n- [x] 勾选条目"`);
+  assert(
+    await browser.evaluate(`window.__mock.storage.get('note:compact-view')?.text === "- 圆点条目\\n- [x] 勾选条目"`),
+    "the compact display never changes the stored Markdown",
+  );
+  await browser.evaluate("window.__mock.back()");
+  await browser.waitFor(`document.querySelector('#app')?.dataset.view === "list"`);
 
   const errors = browser.errors.filter((line) => !line.includes("favicon"));
   assert(errors.length === 0, `no console or runtime errors${errors.length ? `: ${errors.join(" | ")}` : ""}`);

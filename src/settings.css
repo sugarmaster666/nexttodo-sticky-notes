@@ -1,0 +1,134 @@
+* {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+html,
+body {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  background: transparent;
+  color: var(--nt-text);
+  font: var(--nt-font-weight, 400) var(--nt-font-size, 15px) var(--nt-font);
+  line-height: 1.4;
+}
+
+#settings {
+  display: flex;
+  flex-direction: column;
+  gap: var(--nt-space);
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+  padding: var(--nt-space);
+  padding-bottom: calc(var(--nt-space) * 2 + env(safe-area-inset-bottom, 0px));
+}
+
+.settings-intro {
+  margin: 0 2px;
+  color: var(--nt-text-variant);
+  font-size: 13px;
+}
+
+.setting-block {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px var(--nt-space) 16px;
+}
+
+.setting-title {
+  color: var(--nt-text);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.setting-sub {
+  margin-top: -6px;
+  color: var(--nt-text-variant);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.setting-block nt-segmented {
+  display: flex;
+  width: 100%;
+  min-height: 44px;
+  border-radius: var(--nt-radius-small);
+  background: var(--nt-surface-container);
+  overflow: hidden;
+}
+
+.setting-block nt-segmented::part(seg) {
+  border-radius: inherit;
+}
+
+.custom-height {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+}
+
+.custom-height input[type="range"] {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--nt-primary);
+}
+
+.custom-height output {
+  flex: none;
+  min-width: 54px;
+  color: var(--nt-text-variant);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.height-preview {
+  overflow: hidden;
+  border: 1px solid var(--nt-outline-variant);
+  border-radius: var(--nt-radius-small);
+  background: var(--nt-surface);
+}
+
+.height-preview-row {
+  display: flex;
+  align-items: center;
+  min-height: var(--entry-row-height);
+  padding: calc(var(--entry-row-height) * 0.1) 12px;
+  color: var(--nt-text);
+  font-size: 15px;
+  line-height: var(--entry-line-height);
+}
+
+.height-preview-row + .height-preview-row {
+  border-top: 1px solid var(--nt-outline-variant);
+}
+
+.settings-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 0 2px;
+}
+
+.settings-foot nt-button {
+  min-height: 44px;
+}
+
+.settings-status {
+  flex: 1;
+  min-width: 120px;
+  color: var(--nt-text-variant);
+  font-size: 13px;
+  text-align: right;
+}

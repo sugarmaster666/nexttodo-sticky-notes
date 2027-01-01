@@ -80,18 +80,18 @@
       { id: "t4", name: "工作", color: "blue", created: now - 6e6 },
     ],
     notes: [
-      { id: "n1", title: "每日十分钟", text: "每天留十分钟，什么都不做，只是坐着。\n\n- [ ] 关掉手机通知\n- [ ] 看看窗外", tag: "t1", created: now - 864e5 * 3, updated: now - 3e5, pinned: true, archived: null, deleted: null },
-      { id: "n9", title: "阳台的薄荷", text: "给阳台的薄荷浇水。", tag: "t2", created: now - 864e5 * 2, updated: now - 36e5, pinned: true, archived: null, deleted: null },
-      { id: "n2", title: "周会问题", text: "**周会提到的三个问题：**\n\n1. 首页加载慢\n2. 搜索结果排序\n3. 新手引导太长", tag: "t4", created: now - 864e5 * 2, updated: now - 12e5, pinned: false, archived: null, deleted: null },
-      { id: "n3", title: "", text: "牛奶、鸡蛋、全麦面包、咖啡豆\n\n洗衣液也快用完了", tag: "t3", created: now - 864e5, updated: now - 72e5, pinned: false, archived: null, deleted: null },
-      { id: "n12", title: "", text: "如果不知道写什么，就先写今天看到的一件小事。", tag: "t1", created: now - 864e5, updated: now - 9e6, pinned: false, archived: null, deleted: null },
-      { id: "n4", title: "", text: "周末去趟花鸟市场，看看有没有合适的绿萝。\n\n- [ ] 绿萝\n- [ ] 猫粮", tag: "t2", created: now - 864e5 * 3, updated: now - 864e5 - 36e5, pinned: false, archived: null, deleted: null },
-      { id: "n10", title: "", text: "试着把手机放在另一个房间，专心读半小时书。", tag: "t4", created: now - 864e5 * 4, updated: now - 864e5 * 2, pinned: false, archived: null, deleted: null },
-      { id: "n5", title: "", text: "突然想到：把每天遇到的一个新词记下来，周末翻一翻，说不定能攒成一本自己的小词典。", tag: "t1", created: now - 864e5 * 5, updated: now - 864e5 * 2 - 36e5, pinned: false, archived: null, deleted: null },
-      { id: "n11", title: "", text: "想学的三道菜：番茄牛腩、蒜蓉西兰花、葱油拌面。", tag: null, created: now - 864e5 * 6, updated: now - 864e5 * 3, pinned: false, archived: null, deleted: null },
-      { id: "n6", title: "", text: "下次旅行想去看一次海边的日出。", tag: null, created: now - 864e5 * 7, updated: now - 864e5 * 4, pinned: false, archived: null, deleted: null },
-      { id: "n7", title: "", text: "上个月复盘：把零散的想法放进便签，比硬塞进待办轻松多了。", tag: "t4", created: now - 864e5 * 8, updated: now - 864e5, pinned: false, archived: now - 864e5, deleted: null },
-      { id: "n8", title: "", text: "过期的购物清单", tag: "t3", created: now - 864e5 * 9, updated: now - 864e5, pinned: false, archived: null, deleted: now - 864e5 },
+      { id: "n1", kind: "entries", title: "每日十分钟", text: "每天留十分钟，什么都不做，只是坐着。\n\n- [ ] 关掉手机通知\n- [ ] 看看窗外", tag: "t1", created: now - 864e5 * 3, updated: now - 3e5, pinned: true, archived: null, deleted: null },
+      { id: "n9", kind: "entries", title: "阳台的薄荷", text: "给阳台的薄荷浇水。", tag: "t2", created: now - 864e5 * 2, updated: now - 36e5, pinned: true, archived: null, deleted: null },
+      { id: "n2", kind: "entries", title: "周会问题", text: "**周会提到的三个问题：**\n\n1. 首页加载慢\n2. 搜索结果排序\n3. 新手引导太长", tag: "t4", created: now - 864e5 * 2, updated: now - 12e5, pinned: false, archived: null, deleted: null },
+      { id: "n3", kind: "text", title: "", text: "牛奶、鸡蛋、全麦面包、咖啡豆\n\n洗衣液也快用完了", tag: "t3", created: now - 864e5, updated: now - 72e5, pinned: false, archived: null, deleted: null },
+      { id: "n12", kind: "text", title: "", text: "如果不知道写什么，就先写今天看到的一件小事。", tag: "t1", created: now - 864e5, updated: now - 9e6, pinned: false, archived: null, deleted: null },
+      { id: "n4", kind: "entries", title: "", text: "周末去趟花鸟市场，看看有没有合适的绿萝。\n\n- [ ] 绿萝\n- [ ] 猫粮", tag: "t2", created: now - 864e5 * 3, updated: now - 864e5 - 36e5, pinned: false, archived: null, deleted: null },
+      { id: "n10", kind: "text", title: "", text: "试着把手机放在另一个房间，专心读半小时书。", tag: "t4", created: now - 864e5 * 4, updated: now - 864e5 * 2, pinned: false, archived: null, deleted: null },
+      { id: "n5", kind: "text", title: "", text: "突然想到：把每天遇到的一个新词记下来，周末翻一翻，说不定能攒成一本自己的小词典。", tag: "t1", created: now - 864e5 * 5, updated: now - 864e5 * 2 - 36e5, pinned: false, archived: null, deleted: null },
+      { id: "n11", kind: "text", title: "", text: "想学的三道菜：番茄牛腩、蒜蓉西兰花、葱油拌面。", tag: null, created: now - 864e5 * 6, updated: now - 864e5 * 3, pinned: false, archived: null, deleted: null },
+      { id: "n6", kind: "text", title: "", text: "下次旅行想去看一次海边的日出。", tag: null, created: now - 864e5 * 7, updated: now - 864e5 * 4, pinned: false, archived: null, deleted: null },
+      { id: "n7", kind: "text", title: "", text: "上个月复盘：把零散的想法放进便签，比硬塞进待办轻松多了。", tag: "t4", created: now - 864e5 * 8, updated: now - 864e5, pinned: false, archived: now - 864e5, deleted: null },
+      { id: "n8", kind: "text", title: "", text: "过期的购物清单", tag: "t3", created: now - 864e5 * 9, updated: now - 864e5, pinned: false, archived: null, deleted: now - 864e5 },
     ],
   };
 
@@ -107,6 +107,14 @@
   }
   const hasNotesOrTags = raw.keys().some((key) => key.startsWith("note:") || key.startsWith("tag:"));
   if (params.get("seed") === "1" || (params.get("demo") === "1" && !hasNotesOrTags)) seedDemo();
+  // Demo data from earlier previews had no `kind` on any note, so every card got entry-note
+  // bullets. Upgrade those known demo ids in place so an already-open preview shows the
+  // difference between entry notes and free notes without clearing the user's preview data.
+  for (const id of ["n3", "n12", "n10", "n5", "n11", "n6", "n7", "n8"]) {
+    const key = `note:${id}`;
+    const note = raw.get(key);
+    if (note && !note.kind) raw.set(key, { ...note, kind: "text" });
+  }
 
   const language = params.get("lang") === "en" ? "en" : "zh";
   const dark = params.get("dark") === "1";
@@ -114,10 +122,11 @@
   document.documentElement.dataset.dark = dark ? "1" : "0";
   document.documentElement.dataset.chrome = chrome ? "1" : "0";
 
+  const settingsPage = params.get("place") === "settings" || location.pathname.endsWith("/settings.html");
   const context = {
     plugin: "sugarmaster666/nexttodo-sticky-notes",
-    place: params.get("place") === "background" ? "background" : "page",
-    id: "notes",
+    place: settingsPage ? "settings" : params.get("place") === "background" ? "background" : "page",
+    id: settingsPage ? undefined : "notes",
     // NextTodo 1.9 passes a card button's data-item here; page.html?item=new%3Aentries simulates it.
     item: params.get("item") || undefined,
     user: "preview",

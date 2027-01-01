@@ -7,7 +7,8 @@
 - 位置：`D:\dph_workspace\NextToDo插件开发\stickynote`
 - 仓库：https://github.com/sugarmaster666/nexttodo-sticky-notes
 - 插件名：**便签 / Sticky Notes**，作者 `sugarmaster666`
-- **当前版本：v1.10.3**（`v1.10.3` tag 随本次发布推送）：整篇便签的列表项（无序、有序、勾选框）里按回车会续写下一项，空列表项回车退出列表，`Shift+Enter` 为普通换行；`enterFromText()`/`commitTextEdit()`/`newlineFromText()` 同时监听 `keydown` 与 `beforeinput`（移动端输入法），并写入撤销栈。v1.10.2 修复从小组件新建便签键盘弹出但无光标（先让宿主 `frame.focus()`，再聚焦输入框，不依赖 `document.hasFocus()`）；v1.10.0/1.10.1 包含：标签自定义颜色/默认无色/新添加与展示流程、多选和单条分享、列表筛选/排序/滚动记忆、修复进页二次重画和 iframe 焦点恢复；开发依赖 `@nexttodo/plugin` 为 `^1.11.0`；本地测试 217 项通过。
+- **当前版本：v1.11.0**（`v1.11.0` tag 随本次发布推送）：新增设置页，支持便签墙列数（自动/2/3/4）、卡片高度（紧凑/标准/宽松）、条目行高（小/中/大/自定义 16–120px）、置顶标记（文字+图标/仅图标）、无序列表符号（紧凑/标准）、点 `+` 的默认新建类型和恢复默认；条目便签每行右侧改为紧凑竖排三点（保留 44px 触控区）；卡片预览与详情默认使用紧凑内联圆点（`• `），少占左侧缩进，显示层转换不修改保存的 Markdown，整篇便签不自动加圆点；便签详情/编辑页左上角增加返回箭头（编辑时先退出编辑，再返回列表）；桌面小组件压缩标题行并把“条目/整篇”按钮改成长方形，给最近便签列表多留空间。本地测试 250 项通过，`npm run check -- --strict` 通过；开发依赖 `@nexttodo/plugin` 为 `^1.11.0`。
+- 上一版 v1.10.3：整篇便签的列表项（无序、有序、勾选框）里按回车会续写下一项，空列表项回车退出列表，`Shift+Enter` 为普通换行；`enterFromText()`/`commitTextEdit()`/`newlineFromText()` 同时监听 `keydown` 与 `beforeinput`（移动端输入法），并写入撤销栈。v1.10.2 修复从小组件新建便签键盘弹出但无光标（先让宿主 `frame.focus()`，再聚焦输入框，不依赖 `document.hasFocus()`）；v1.10.0/1.10.1 包含：标签自定义颜色/默认无色/新添加与展示流程、多选和单条分享、列表筛选/排序/滚动记忆、修复进页二次重画和 iframe 焦点恢复。
 - v1.8.2 修复：就绪大按钮不再用 `--nt-primary-container` 大色块（换主题会变成刺眼整块主色），改为 `--nt-surface-container` 中性底 + `--nt-outline-variant` 描边 + `--nt-primary` 文字；本地预览新增 `preview/theme.js` 和手机外框“主题”下拉（默认紫、翡翠绿、薄荷玻璃、海洋蓝、暖阳橙、粉紫，深浅色），用 `?theme=mint` 等查看。
 - v1.8.1 修复：真机 2×2 卡片内容宽约 115px，此前 `@container (max-width: 120px)` 会把“便签”标题隐藏；已改为 `max-width: 96px`（仅 1×1 隐藏）。大按钮去掉 + 圆圈，避免 2×2 下“新建条目便签/New free note”折行；本地预览按真机 2×2 用 144×166px + `container-type: inline-size`。
 - v1.8.0 新增：利用 NextTodo 1.7 的卡片 `html` 和卡片按钮，给 2×2 卡片右上角加“条目”“整篇”两个类型按钮；在 1.7/1.8 上点类型按钮由后台把对应类型就绪，列表变成“新建条目便签/新建整篇便签”的大按钮，再点卡片（大按钮）直接进入对应编辑器（最少 2 次点击）；再点一次同一个类型按钮取消回列表。**NextTodo 1.9 起支持 `data-open`/`data-item`**：点类型按钮直接打开对应新建编辑器，不再需要第二次点击；旧版回退继续保留。
@@ -40,7 +41,7 @@
 
 - 顶部：搜索框、标签按钮、排序按钮（上下双箭头）、更多（`…`）
 - 标签筛选 chips、固定高度卡片墙、右下角 `+` 新建便签
-- 卡片：固定高度，标题最多两行（标题不参与 flex 压缩），Markdown 正文预览、底部只显示**修改时间**（无“修改”字样）、置顶标记、标签名和圆点在右侧
+- 卡片：固定高度（默认 156px，可在设置里切紧凑/宽松），标题最多两行（标题不参与 flex 压缩），Markdown 正文预览（默认 6 行，可设 3/4/6）、底部只显示**修改时间**（无“修改”字样）、置顶标记（可只留旗子图标）、标签名和圆点在右侧
 - 排序：主列表右上角排序按钮，可选按**修改时间、创建时间、标签颜色**；默认修改时间倒序，**便签墙中置顶便签始终排最前**；归档和回收站仍按各自时间排序
 - 多选：长按卡片（约 500ms）或 `… → 多选`；顶部显示“已选 N 项 / 全选 / 取消全选 / X”；底部按页面提供批量操作：
   - 便签墙：置顶/取消置顶、标签、分享、归档、删除（移到回收站）
@@ -48,6 +49,9 @@
   - 回收站：恢复、彻底删除（带确认）
   - 分享调用 `nt.device.share`，内容与单条“复制文本”一致（正文，不含标题；多条用空行分隔）；不可用时退回复制；完成后自动退出多选
 - 新建便签：点 `+` 先弹选择面板：**条目便签** 或 **整篇便签**
+- 设置页：`settings.html`（`plugin.json` 的 `settings`）；便签页标题旁由宿主显示齿轮，电脑端也可从插件详情页进入。显示偏好存在 `nt.storage` 的 `ui:prefs`，跨设备同步；支持便签墙列数（自动/2/3/4）、卡片高度（紧凑/标准/宽松）、条目行高（小/中/大/自定义）、置顶标记（文字+图标/仅图标）、无序列表符号（紧凑/标准）、`+` 默认类型（每次选择/条目/整篇），并可恢复默认
+- 条目便签查看模式每行右侧的菜单是竖排三点（自绘 SVG），按钮视觉宽 32px、`::before` 扩展到 44px 触控区
+- 便签详情/编辑页左上角有插件自己的返回箭头（电脑宽屏显示“便签”文字）；编辑模式点它先退出编辑，再点返回列表
 - 便签详情 `…` 菜单：归档/取消归档、复制文本、分享、转为整篇/条目便签、移到回收站；回收站内有恢复/彻底删除
 - 列表状态：`nt.device.storage` 的 `ui:list` 保存按设备上的 `{filter, sort, scroll}`；`loadListUi()` 启动时读取，`setView("list")` 和首次 `reload()` 后恢复滚动；NextTodo 切页重建插件页的行为没变，插件只恢复状态。切换归档/回收站不会覆盖已保存的便签墙筛选；改筛选会回到列表顶部。
 - `reload()` 在非编辑、没有待处理卡片 item 且 `notes`/`tags` 未变化时直接返回，不再重画：插件首次发布小组件卡片会改变 `plugin_cards`，宿主因此发 `data` 事件，旧逻辑会再跑一遍 `reload()`/`render()`，在电脑上看起来像刷新了两次。宿主的 `data` 事件本身就包含 `plugin_data`/`plugin_cards` 变化。
@@ -117,32 +121,35 @@
 
 - 便签内部：默认主题底色（不带标签色），条目之间是 1px 中性分隔线，条目文字 17px 并在行内垂直居中
 - 便签查看顶部：只显示**修改时间**（不带“修改”字样）；创建时间放在底部字数同一行：`44 字 · 创建 12月18日`，右侧保存状态
-- 卡片预览：条目便签的纯文字条目自动加无序列表圆点；已有有序/无序/勾选框条目保留原标记；**如果同一便签里有勾选框条目，则非勾选条目改用 `* ` 标记单独成列表**（NextTodo 对含勾选框的 `<ul>` 整组 `list-style:none`，不能靠空行分开）；整篇便签不加圆点，用来区分类型
+- 卡片预览：条目便签的纯文字条目自动加无序列表圆点；已有有序/无序/勾选框条目保留原标记。默认“紧凑”模式把无序列表和纯文字条目显示为内联 `• `（`previewMarkdown(..., { compactBullets: true })`），去掉 NextTodo `<ul>` 的 20px 左缩进；勾选框仍保留 Markdown，有序列表仍按原样显示。标准模式保留旧的 `* ` / `- ` 列表标记规则；整篇便签不加圆点，用来区分类型
 - 卡片预览只显示前 6 个非空行，每行最多 200 字 + 省略号；排序/预览相关逻辑在 `src/notes.ts`
 
 ## 4. 代码地图
 
 | 文件 | 内容 |
 |---|---|
-| `plugin.json` | 名称/描述/版本/API 1.5；`pages`（“便签”）、`background`、`cards.css`；无权限、无 panels |
+| `plugin.json` | 名称/描述/版本/API 1.5；`pages`（“便签”）、`settings`（设置页）、`background`、`cards.css`；无权限、无 panels |
 | `background.html` / `src/background.ts` | 后台：处理旧版（1.7/1.8）的 `card.action`（`new:entries`/`new:text` → 写 `capture:armed` 并刷新卡片）和 `card.refresh`（重建卡片）；只读写存储和 `nt.cards`，不调用界面 API |
 | `src/capture.ts` | 设备本地的“新便签已就绪”类型标记（`entries`/`text`）：`armCapture`/`takeCapture`/`captureArmed`，用 `nt.device.storage` |
 | `cards.css` | 卡片 `html` 的样式：紧凑列表、颜色圆点、32×32 “条目”/“整篇”按钮、就绪大按钮（`sn-go`）、窄卡片隐藏标题；只用 `--nt-*` 变量 |
 | `index.html` | 页面骨架：`#bar`（搜索/选择栏/排序/标签/更多等）、`#list-view`（chips、grid、empty、选择操作栏）、`#editor-view`（tag-picker、meta、note-paper、entries、format-bar、editor-foot）、`#fab`、`#overlay` 弹层 |
+| `settings.html` | 设置页骨架，只放 `#settings` 和 `src/settings.ts` |
 | `src/main.ts` | 主逻辑：渲染、编辑、撤销、标签、多选、分享、拖拽、弹层、导入导出、键盘/视口监听；`handleCardItem`/`contextShape`/`clearHostItem` 处理卡片 `data-item` 直达并清掉宿主 item，`requestKeyboard(field)` 调 `nt.ui.showKeyboard()` 并在宿主聚焦 iframe 后恢复输入框焦点，`showTextBeforeFontsLoad` 缓解等字体的文字隐藏；标签选择/管理/表单/颜色状态、`shareNotes`、列表状态 `ui:list` 都在这里 |
+| `src/prefs.ts` | 显示偏好：`ui:prefs` 的读写/归一化，`columns`/`entryHeight`/`entryHeightCustom`/`newNote`，以及把行高写入 CSS 变量的 `applyDisplayPrefs()` |
+| `src/settings.ts` / `src/settings.css` | 设置页逻辑与样式：便签墙、条目便签、卡片内容、新建便签四组设置，自定义行高滑杆、行高预览、恢复默认；使用 `nt-card`/`nt-segmented`/`nt-button`，只写 `nt.storage` |
 | `src/color.ts` | 颜色工具：`COLORS`、`NoteColor`/`TagColor`、预设色近似 hex、`parseHex`、`paintColor`、`colorOrder`、`nearestPreset`、HSV/RGB 转换 |
 | `src/picker.ts` | 标签自定义颜色选择器：SV 方块、色相条、十六进制输入，返回可 `setValue` 的 DOM 组件 |
-| `src/notes.ts` | 数据模型与存储：`Note`/`Tag`（`color: TagColor \| null`）、`loadAll`/`saveNote`/`saveTag`、导入解析、`previewMarkdown`、`tagNameKey` 等 |
+| `src/notes.ts` | 数据模型与存储：`Note`/`Tag`（`color: TagColor \| null`）、`loadAll`/`saveNote`/`saveTag`、导入解析、`previewMarkdown`（预览行数/紧凑圆点）、`compactUnordered`、`mergeCheckboxChange`、`tagNameKey` 等 |
 | `src/widgets.ts` | 根据便签生成一张“便签”插件卡片：`title`/`text` 回退 + `html`（标题、“条目”/“整篇”按钮、最近标题、标签颜色圆点、就绪行）；类型按钮带 `data-open="notes"` 与 `data-item`，旧版回退保留 `data-action` |
 | `src/i18n.ts` | 中英文文案（`Strings` 类型保证两边键一致） |
-| `src/style.css` | 主页面样式，只用 `--nt-*` 变量，无固定颜色/圆角 |
-| `preview/build.mjs` | 从 `dist/plugin/index.html` 生成 `preview/page.html`，从 `dist/plugin/background.html` 生成 `preview/background.html`，注入 mock |
-| `preview/mock.js` | mock `nt`（storage、device.storage、ui、files、format.markdown 等）和示例数据；`page.html?item=...` 会填到 `nt.context.item`；`nt.ui.showKeyboard` 会记到 `keyboardCalls` 并模拟宿主聚焦 iframe 时输入框失焦（让测试验证光标恢复），`nt.ui.go` 记到 `goCalls` 并更新 URL/context；`emit` 会等待异步监听器 |
+| `src/style.css` | 主页面样式，只用 `--nt-*` 变量，无固定颜色/圆角；含列数布局、条目行高变量、竖排三点按钮和返回按钮样式 |
+| `preview/build.mjs` | 从 `dist/plugin/index.html` 生成 `preview/page.html`，从 `dist/plugin/settings.html` 生成 `preview/settings.html`，从 `dist/plugin/background.html` 生成 `preview/background.html`，注入 mock |
+| `preview/mock.js` | mock `nt`（storage、device.storage、ui、files、format.markdown 等）和示例数据；`page.html?item=...` 会填到 `nt.context.item`；设置页 URL 会设置 `place: "settings"`；`nt.ui.showKeyboard` 会记到 `keyboardCalls` 并模拟宿主聚焦 iframe 时输入框失焦（让测试验证光标恢复），`nt.ui.go` 记到 `goCalls` 并更新 URL/context；`emit` 会等待异步监听器 |
 | `preview/theme.js` | 预览主题预设（默认紫、翡翠绿、薄荷玻璃、海洋蓝、暖阳橙、粉紫，含浅/深色）；`?theme=mint&dark=1` 通过 `--nt-*` 设置变量，`phone.html` 的主题下拉也用这份 |
-| `preview/components.js` | mock `nt-button`、`nt-icon`、`nt-empty`、`nt-markdown` 等 |
+| `preview/components.js` | mock `nt-button`、`nt-icon`、`nt-empty`、`nt-markdown`、`nt-card`、`nt-segmented` 等 |
 | `preview/serve.mjs` | 本地预览 HTTP 服务（默认 127.0.0.1:5173） |
-| `preview/test.mjs` | headless Chrome 功能测试（当前 217 项，含卡片发布、颜色排序、1.9 `data-open` 直达编辑器、item 消费后清地址/切标签回来不重开、`showKeyboard` 调用及模拟宿主失焦后输入框恢复焦点、旧版就绪大按钮与取消切换、重复点同一 item、切语言不误触发、字体 `display:block` 改 `swap`、标签默认/自定义色/选择器新建/管理删除/卡片与筛选条着色、多选/单条分享与退出多选、列表筛选/排序/滚动跨页面重建恢复、整篇便签列表回车续写与 Shift+Enter 普通换行、2×2 标题、中性大按钮、主题切换、`card.action`/`card.refresh` 预览） |
-| `preview/shots.mjs` | 生成根目录 5 张打包截图 + `preview/out/` 布局/主题截图 |
+| `preview/test.mjs` | headless Chrome 功能测试（当前 250 项，含卡片发布、颜色排序、1.9 `data-open` 直达编辑器、item 消费后清地址/切标签回来不重开、`showKeyboard` 调用及模拟宿主失焦后输入框恢复焦点、旧版就绪大按钮与取消切换、重复点同一 item、切语言不误触发、字体 `display:block` 改 `swap`、标签默认/自定义色/选择器新建/管理删除/卡片与筛选条着色、多选/单条分享与退出多选、列表筛选/排序/滚动跨页面重建恢复、整篇便签列表回车续写与 Shift+Enter 普通换行、2×2 标题与长方形按钮、中性大按钮、主题切换、`card.action`/`card.refresh` 预览、设置页全部显示偏好、紧凑列表与数据不变、竖排三点与返回按钮） |
+| `preview/shots.mjs` | 生成根目录 5 张打包截图 + `preview/out/` 布局/主题/设置页/宽屏详情截图 |
 | `preview/widget.html` | 模拟手机桌面“插件卡片”小组件：shadow root + `cards.css` 画 `card:quick` 的 `html`；默认按 1.9 处理 `[data-open]`（带 `item` 打开 `page.html`），勾选“模拟旧版”或 `?legacy=1` 时只处理 `[data-action]`，通过隐藏的 `preview/background.html` 跑真实后台 `card.action`/`card.refresh` |
 | `preview/cdp.mjs` | 启动 Chrome/Edge CDP 与本地服务器 |
 | `README.md` / `README.en.md` | 用户说明；发布前必须保持中英文结构和“怎么用/权限”等章节 |
@@ -189,7 +196,7 @@ npm run dev         # NextTodo 开发者模式服务，http://127.0.0.1:5174/
 ```powershell
 npm run build
 node preview/build.mjs
-node preview/test.mjs        # 当前 217 项
+node preview/test.mjs        # 当前 250 项
 npm run check -- --strict
 node preview/shots.mjs       # 重新生成根目录 5 张截图和 preview/out
 ```
@@ -233,11 +240,21 @@ node preview/shots.mjs       # 重新生成根目录 5 张截图和 preview/out
 - 就绪大按钮不要用 `--nt-primary-container`/主色实心大块；用中性 `--nt-surface-container` + `--nt-outline-variant` 描边 + `--nt-primary` 文字，换主题时才不会突兀。
 - 按颜色排序：预设色顺序必须与 NextTodo 文件夹颜色调色板一致（`red, orange, amber, yellow, lime, green, teal, cyan, blue, indigo, purple, pink, brown, gray`），自定义色按色相排在预设色之后，无颜色/无标签排最后
 - 编辑便签时不更新插件卡片，避免自动保存和卡片同步一起耗掉每分钟 60 次写入额度
+- 设置页使用 `plugin.json` 的 `settings`，由宿主在插件页标题旁放齿轮，电脑端也可从插件详情页进入；显示偏好存 `nt.storage` 的 `ui:prefs`（跨设备同步），不要挪到 `nt.device.storage`，否则设置页和便签页不会通过 `data` 事件即时同步
+- 便签墙列数用 `document.documentElement.dataset.columns`（`auto`/`2`/`3`/`4`）驱动 `.grid` 的 `grid-template-columns`；条目行高用 `--entry-row-height`/`--entry-line-height`，默认中 = 52px/1.65；自定义 16–120px，只改条目便签，整篇便签不动；自定义会同时收紧行高，查看模式去掉额外上下内边距，编辑模式保留最小 28px 触控高度
+- 条目菜单改为自绘竖排三点 SVG，视觉宽 32px，`::before` 扩到 44px 触控区；不要改回宿主没有的 `ellipsis-vertical` 图标名，也不要缩到小于 44px 的可点范围
+- 便签详情/编辑页的返回箭头是插件自己的按钮：编辑模式先 `exitEditMode(false)`，查看模式 `closeEditorInternal(true)`；宿主 `nt.ui.onBack` 层仍保留，Android 返回键/标题栏返回和插件按钮互不冲突
+- 设置页的自定义行高滑杆只在选中“自定义”时显示；`settings.css` 必须有 `[hidden] { display: none !important; }`，否则 `.custom-height { display:flex }` 会把隐藏的滑杆又显示出来
+- 卡片高度用 `--card-height`（紧凑 132 / 标准 156 / 宽松 180），卡片正文露出几行由高度决定，不再提供“正文预览行数”设置（用户反馈这个设置容易和高度重复）；置顶标记只留图标时保留 `<nt-icon name="flag">` 和 `aria-label`，不要只隐藏文字后留下空的可点区域
+- 不再提供“默认排序”设置（用户反馈没意义）；排序仍由右上角排序按钮按设备记在 `ui:list`，置顶优先的逻辑不变
+- 桌面小组件 2×2 标题行：`.sn-head` 最小高度 28px，`.sn-type` 改成 `width:auto` + 左右内边距的长方形按钮（高 28px），最近便签行高 18px、标题字号 13px；不要改回 32×32 正方形，否则小尺寸桌面上列表容易被截
+- 紧凑无序列表只改显示：卡片预览用 `previewMarkdown(..., { compactBullets: true })`，详情用 `compactUnordered()`，圆点写成内联 `• `，去掉 `<ul>` 的 20px 左缩进；复选框仍交给 `nt-markdown`，从详情勾选时用 `mergeCheckboxChange()` 只取复选框变化，绝不能把 `• ` 写回存储的 Markdown
 - 用户偏好：中文回复；手机优先；喜欢 ColorNote 的条目/卡片感；不喜欢多余文字（如“修改”标签、重复标题、多余标签行）和拥挤的 chrome；直接做合理设计再说明，不要反复请示细枝末节
 
 ## 7. 已知限制/可留意
 
 - 模拟预览是示例数据；真实 NextTodo 预览需要在电脑端 NextTodo 安装插件并开开发者模式（见第 5 节）
+- 模拟示例数据现在同时包含 `kind: "entries"` 和 `kind: "text"`：条目便签卡片会显示自动圆点，整篇便签不会。之前示例数据全是条目便签，用户看到纯文字卡片上的圆点会误以为整篇便签也被自动加了圆点；不要把示例数据全部改回没有 `kind` 的旧写法。`preview/mock.js` 还会在加载时给旧示例数据里缺 `kind` 的 n3/n12/n10/n5/n11/n6/n7/n8 补上 `text`，不用清浏览器缓存也能看到区别
 - 小组件需要较新的 NextTodo（支持 `nt.cards` / 接口 1.5 的“插件卡片”）；旧版上插件照常使用，只是不发布卡片。卡片的排版由 NextTodo 决定（标题、大字、说明、可选进度），2×2 时内容会按尺寸截断
 - 小组件卡片按钮在 1.7/1.8 只能回调后台（`data-action`），不能打开输入界面、页面、确认框或选择面板；用户还要再点一次卡片才进入编辑器。NextTodo 1.9 起 `data-open`/`data-item` 可直接打开插件页面（Android 小组件、桌面菜单栏/桌面小组件、其他插件页面；鸿蒙 1.9 起也支持），本插件已用它在 1.9+ 一键打开新建编辑器；1.5/1.6 上按钮不生效。
 - `card.action`/`card.refresh` 后台在 App 未打开时可能被临时加载，必须在 8 秒内完成；当前 `putCard()` 会 `loadAll()` 读取全部便签，便签特别多时注意耗时（先观察真机，必要时再做最近便签缓存）。

@@ -5,9 +5,11 @@ import {
   MAX_TEXT,
   MAX_TITLE,
   buildExport,
+  compactUnordered,
   formatWhen,
   hasContent,
   loadAll,
+  mergeCheckboxChange,
   newNote,
   newTag,
   normalizeTagName,
@@ -30,6 +32,7 @@ import { colorName, dict, fmt, langOf, type Lang, type Strings } from "./i18n";
 import { buildWidgetCard } from "./widgets";
 import { takeCapture } from "./capture";
 import { createColorPicker, type ColorPickerHandle } from "./picker";
+import { applyDisplayPrefs, DEFAULT_PREFS, loadPrefs, type DisplayPrefs } from "./prefs";
 
 /* NextTodo 1.7.1448+ loads the phone's own font with `display: block` and only changes it to `swap` after 0.8 s.
  * On a phone with a custom font that leaves all plugin text invisible for half a second every time the page is
@@ -56,6 +59,8 @@ const ui = {
   selectClose: $("#select-close"),
   selectCount: $("#select-count"),
   selectAll: $<HTMLButtonElement>("#select-all"),
+  backBtn: $<HTMLButtonElement>("#back-btn"),
+  backLabel: $("#back-label"),
   titleInput: $<HTMLInputElement>("#title-input"),
   pin: $("#pin-btn"),
   pinLabel: $("#pin-label"),
@@ -129,6 +134,7 @@ type ListUiState = { filter: string; sort: ListSort; scroll: number };
 let listUi: Partial<ListUiState> = {};
 let pendingScroll: number | null = null;
 let listUiTimer: number | undefined;
+let displayPrefs: DisplayPrefs = { ...DEFAULT_PREFS };
 let selectedIds = new Set<string>();
 let selectDrop: (() => void) | null = null;
 let suppressCardClickUntil = 0;
@@ -482,6 +488,9 @@ function applyStaticText(): void {
   ui.tagsBtn.title = S.tags;
   ui.moreBtn.setAttribute("aria-label", S.more);
   ui.moreBtn.title = S.more;
+  ui.backBtn.setAttribute("aria-label", S.backToNotes);
+  ui.backBtn.title = S.backToNotes;
+  ui.backLabel.textContent = S.title;
   ui.fab.setAttribute("aria-label", S.newNote);
   ui.fab.title = S.newNote;
   ui.sheetClose.setAttribute("aria-label", S.close);
@@ -507,6 +516,7 @@ function renderHeader(): void {
     ui.app.dataset.view = noteMode === "edit" ? "note-edit" : "note-view";
     ui.selectBar.hidden = true;
     ui.searchRow.hidden = true;
+    ui.backBtn.hidden = false;
     ui.titleInput.hidden = false;
     ui.sortBtn.hidden = true;
     ui.tagsBtn.hidden = true;
@@ -535,6 +545,7 @@ function renderHeader(): void {
   if (selecting) {
     ui.searchRow.hidden = true;
     ui.titleInput.hidden = true;
+    ui.backBtn.hidden = true;
     ui.sortBtn.hidden = true;
     ui.tagsBtn.hidden = true;
     ui.moreBtn.hidden = true;
@@ -544,6 +555,7 @@ function renderHeader(): void {
   }
   ui.searchRow.hidden = false;
   ui.titleInput.hidden = true;
+  ui.backBtn.hidden = true;
   ui.sortBtn.hidden = view !== "list";
   ui.tagsBtn.hidden = view !== "list";
   ui.moreBtn.hidden = false;
@@ -678,7 +690,9 @@ function noteCard(note: Note): HTMLButtonElement {
   const tag = tagOf(note.tag);
   if (tag) paintColor(card, tag.color);
   const title = note.title.trim();
-  const body = previewMarkdown(note.text, note.kind);
+  const body = previewMarkdown(note.text, note.kind, {
+    compactBullets: displayPrefs.compactBullets,
+  });
   if (title) card.classList.add("has-title");
 
   if (title) {
@@ -704,7 +718,17 @@ function noteCard(note: Note): HTMLButtonElement {
   if (note.pinned && note.deleted === null) {
     const pin = document.createElement("span");
     pin.className = "pin-mark";
-    pin.textContent = S.pin;
+    if (displayPrefs.pinStyle === "icon") {
+      pin.classList.add("icon-only");
+      const glyph = document.createElement("nt-icon");
+      glyph.setAttribute("name", "flag");
+      glyph.setAttribute("size", "14");
+      pin.append(glyph);
+      pin.setAttribute("aria-label", S.pinnedOn);
+      pin.title = S.pinnedOn;
+    } else {
+      pin.textContent = S.pin;
+    }
     foot.append(pin);
   }
   if (tag) {
@@ -904,14 +928,17 @@ function renderEntriesView(readOnly: boolean, kind: NoteKind): void {
     }
     const markdown = document.createElement("nt-markdown");
     markdown.className = "text-body";
-    markdown.setAttribute("text", text);
+    const displayText = displayPrefs.compactBullets ? compactUnordered(text) : text;
+    markdown.setAttribute("text", displayText);
     if (!readOnly) markdown.setAttribute("checkable", "");
     markdown.addEventListener("change", (event) => {
       const detail = (event as CustomEvent<{ text?: string }>).detail;
       const next = typeof detail?.text === "string" ? detail.text : "";
-      if (!next || next === entries[0]) return;
+      if (!next || next === displayText) return;
+      const merged = displayPrefs.compactBullets ? mergeCheckboxChange(entries[0] ?? "", next) : next;
+      if (!merged || merged === entries[0]) return;
       pushUndo({ entries: [...entries], index: 0, start: 0, end: 0 });
-      entries[0] = next;
+      entries[0] = merged;
       syncEntriesToNote();
       updateCount();
       scheduleSave();
@@ -932,14 +959,17 @@ function renderEntriesView(readOnly: boolean, kind: NoteKind): void {
     const body = document.createElement("div");
     body.className = "entry-body";
     const markdown = document.createElement("nt-markdown");
-    markdown.setAttribute("text", entry);
+    const displayEntry = displayPrefs.compactBullets ? compactUnordered(entry) : entry;
+    markdown.setAttribute("text", displayEntry);
     if (!readOnly) markdown.setAttribute("checkable", "");
     markdown.addEventListener("change", (event) => {
       const detail = (event as CustomEvent<{ text?: string }>).detail;
       const text = typeof detail?.text === "string" ? detail.text : "";
-      if (!text || text === entries[index]) return;
+      if (!text || text === displayEntry) return;
+      const nextEntry = displayPrefs.compactBullets ? mergeCheckboxChange(entries[index], text) : text;
+      if (!nextEntry || nextEntry === entries[index]) return;
       pushUndo({ entries: [...entries], index, start: 0, end: 0 });
-      entries[index] = text;
+      entries[index] = nextEntry;
       syncEntriesToNote();
       updateCount();
       scheduleSave();
@@ -950,10 +980,8 @@ function renderEntriesView(readOnly: boolean, kind: NoteKind): void {
     menu.className = "icon-btn entry-menu";
     menu.setAttribute("aria-label", S.entryActions);
     menu.title = S.entryActions;
-    const glyph = document.createElement("nt-icon");
-    glyph.setAttribute("name", "ellipsis");
-    glyph.setAttribute("size", "20");
-    menu.append(glyph);
+    menu.innerHTML =
+      '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/></svg>';
     menu.addEventListener("click", () => void openEntryMenu(index, menu, readOnly));
     row.append(body, menu);
     return row;
@@ -1128,6 +1156,16 @@ function closeEditorInternal(persist = true): void {
   render();
 }
 
+/** The in-page back button: editing goes back to the note view, viewing goes back to the list. */
+function leaveNote(): void {
+  if (editingId === null) return;
+  if (noteMode === "edit" && editingNote()?.deleted === null) {
+    exitEditMode(false);
+    return;
+  }
+  closeEditorInternal(true);
+}
+
 function splitEntries(text: string): string[] {
   return text
     .split(/\r?\n/)
@@ -1161,7 +1199,7 @@ function activeInput(): HTMLTextAreaElement | null {
 
 function autoGrow(input: HTMLTextAreaElement): void {
   input.style.height = "auto";
-  input.style.height = `${Math.max(input.scrollHeight, 44)}px`;
+  input.style.height = `${input.scrollHeight}px`;
 }
 
 function createEntryEditRow(entry: string, index: number): HTMLElement {
@@ -3093,12 +3131,16 @@ async function doImport(): Promise<void> {
 async function reload(): Promise<void> {
   const token = ++reloadToken;
   loading = true;
-  const loaded = await loadAll();
+  const [loaded, loadedPrefs] = await Promise.all([loadAll(), loadPrefs()]);
   if (token !== reloadToken) return;
+  const prefsChanged = JSON.stringify(displayPrefs) !== JSON.stringify(loadedPrefs);
+  displayPrefs = loadedPrefs;
+  applyDisplayPrefs(displayPrefs);
   if (
     startupLoaded &&
     editingId === null &&
     pendingCardItem === null &&
+    !prefsChanged &&
     JSON.stringify(notes) === JSON.stringify(loaded.notes) &&
     JSON.stringify(tags) === JSON.stringify(loaded.tags)
   ) {
@@ -3175,6 +3217,7 @@ function setView(next: "list" | "archive" | "trash"): void {
 /* ------------------------------------------------------------------ events */
 
 ui.pin.addEventListener("click", togglePin);
+ui.backBtn.addEventListener("click", leaveNote);
 ui.sortBtn.addEventListener("click", () => void openSortMenu());
 ui.selectClose.addEventListener("click", () => stopSelecting());
 ui.selectAll.addEventListener("click", () => {
@@ -3212,7 +3255,10 @@ ui.modeBtn.addEventListener("click", () => {
 ui.addEntry.addEventListener("click", addEntry);
 ui.tagsBtn.addEventListener("click", () => openTagSheet());
 ui.moreBtn.addEventListener("click", () => openMoreSheet());
-ui.fab.addEventListener("click", () => openSheet("newNote", buildKindSheet));
+ui.fab.addEventListener("click", () => {
+  if (displayPrefs.newNote === "ask") openSheet("newNote", buildKindSheet);
+  else createNote(displayPrefs.newNote);
+});
 ui.titleInput.addEventListener("input", () => {
   const note = editingNote();
   if (!note || note.deleted !== null) return;
