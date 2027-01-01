@@ -252,6 +252,7 @@ body {
 }
 
 .grid {
+  position: relative;
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
   align-content: start;
@@ -295,6 +296,63 @@ body {
   overflow: hidden;
   isolation: isolate;
   transition: transform 0.12s ease;
+}
+
+.note-cell {
+  position: relative;
+  min-width: 0;
+  height: var(--card-height);
+  transition: transform 0.16s ease;
+}
+
+.note-cell .note-card {
+  width: 100%;
+}
+
+.note-cell.dragging {
+  z-index: 5;
+  transition: none;
+  will-change: transform;
+}
+
+.note-drag-handle {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  z-index: 4;
+  width: 32px;
+  min-width: 32px;
+  height: 32px;
+  min-height: 32px;
+  color: var(--nt-text-variant);
+  background: transparent;
+  touch-action: none;
+  cursor: grab;
+  -webkit-touch-callout: none;
+}
+
+.note-drag-handle::before {
+  content: "";
+  position: absolute;
+  inset: -6px;
+}
+
+.note-drag-handle.on {
+  color: var(--nt-primary);
+}
+
+.note-drag-handle svg {
+  width: 18px;
+  height: 18px;
+}
+
+.note-cell.dragging .note-drag-handle {
+  cursor: grabbing;
+}
+
+.note-cell.manual .note-title,
+.note-cell.manual .note-text {
+  padding-right: 26px;
 }
 
 .note-card::before {
@@ -1303,6 +1361,7 @@ body {
 }
 
 .tag-list {
+  position: relative;
   flex: none;
   display: flex;
   flex-direction: column;
@@ -1331,6 +1390,56 @@ body {
 
 .tag-row + .tag-row {
   border-top: 0.5px solid var(--nt-outline-variant);
+}
+
+.tag-manage-row {
+  display: flex;
+  align-items: center;
+  background: var(--nt-group);
+  transition: transform 0.16s ease;
+}
+
+.tag-manage-row + .tag-manage-row {
+  border-top: 0.5px solid var(--nt-outline-variant);
+}
+
+.tag-manage-row .tag-row {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+  padding-left: 4px;
+}
+
+.tag-manage-row.dragging {
+  position: relative;
+  z-index: 5;
+  border-top-color: transparent;
+  border-radius: var(--nt-radius-small);
+  background: var(--nt-surface-container);
+  box-shadow: var(--nt-card-edge);
+  opacity: 1;
+  transition: none;
+  will-change: transform;
+}
+
+.tag-drag-handle {
+  color: var(--nt-text-variant);
+  touch-action: none;
+  cursor: grab;
+  -webkit-touch-callout: none;
+}
+
+.tag-drag-handle.on {
+  color: var(--nt-primary);
+}
+
+.tag-drag-handle svg {
+  width: 20px;
+  height: 20px;
+}
+
+.tag-manage-row.dragging .tag-drag-handle {
+  cursor: grabbing;
 }
 
 .tag-row:active,

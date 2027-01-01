@@ -7,7 +7,8 @@
 - 位置：`D:\dph_workspace\NextToDo插件开发\stickynote`
 - 仓库：https://github.com/sugarmaster666/nexttodo-sticky-notes
 - 插件名：**便签 / Sticky Notes**，作者 `sugarmaster666`
-- **当前版本：v1.11.1**（`v1.11.1` tag 随本次发布推送）：移除插件自己画的返回按钮（#back-btn），返回统一用 NextTodo 宿主的返回（手机左上角“‹ 便签”、电脑标题上方路径）；保留 `nt.ui.onBack` 返回层，详情返回列表、编辑先退出编辑。置顶标记选“仅图标”时，卡片和便签详情页的置顶按钮都只显示旗子图标，隐藏“置顶/已置顶”文字（aria-label/title 仍在）。本地测试 251 项通过，`npm run check -- --strict` 通过；开发依赖 `@nexttodo/plugin` 为 `^1.11.0`。
+- **当前版本：v1.12.0**（`v1.12.0` tag 随本次发布推送）：标签管理和便签墙新增拖曳排序。标签管理列表每行左侧有拖动手柄，拖动可调整标签顺序，顺序同时作用于顶部筛选 chips；便签墙排序菜单新增“手动排序”，在该模式下卡片右上角出现拖动手柄，可拖动调整顺序，置顶便签仍固定在最前，未置顶便签不能拖到置顶区；两者都支持聚焦手柄后用方向键移动。标签顺序存同步 `nt.storage` 的 `tagOrder`，便签顺序存 `noteOrder`；`ui:list.sort` 按设备记住手动排序模式；导入/导出保留顺序。本地测试 266 项通过，`npm run check -- --strict` 通过；开发依赖 `@nexttodo/plugin` 为 `^1.12.0`。
+- 上一版 v1.11.1：移除插件自己画的返回按钮（#back-btn），返回统一用 NextTodo 宿主的返回（手机左上角“‹ 便签”、电脑标题上方路径）；保留 `nt.ui.onBack` 返回层，详情返回列表、编辑先退出编辑。置顶标记选“仅图标”时，卡片和便签详情页的置顶按钮都只显示旗子图标，隐藏“置顶/已置顶”文字（aria-label/title 仍在）。
 - v1.11.0：新增设置页，支持便签墙列数（自动/2/3/4）、卡片高度（紧凑/标准/宽松）、条目行高（小/中/大/自定义 16–120px）、置顶标记（文字+图标/仅图标）、无序列表符号（紧凑/标准）、点 `+` 的默认新建类型和恢复默认；条目便签每行右侧改为紧凑竖排三点（保留 44px 触控区）；卡片预览与详情默认使用紧凑内联圆点（`• `），少占左侧缩进，显示层转换不修改保存的 Markdown，整篇便签不自动加圆点；桌面小组件压缩标题行并把“条目/整篇”按钮改成长方形，给最近便签列表多留空间。（v1.11.0 曾加过插件自己的返回箭头，v1.11.1 已因与宿主重复而移除。）
 - 上一版 v1.10.3：整篇便签的列表项（无序、有序、勾选框）里按回车会续写下一项，空列表项回车退出列表，`Shift+Enter` 为普通换行；`enterFromText()`/`commitTextEdit()`/`newlineFromText()` 同时监听 `keydown` 与 `beforeinput`（移动端输入法），并写入撤销栈。v1.10.2 修复从小组件新建便签键盘弹出但无光标（先让宿主 `frame.focus()`，再聚焦输入框，不依赖 `document.hasFocus()`）；v1.10.0/1.10.1 包含：标签自定义颜色/默认无色/新添加与展示流程、多选和单条分享、列表筛选/排序/滚动记忆、修复进页二次重画和 iframe 焦点恢复。
 - v1.8.2 修复：就绪大按钮不再用 `--nt-primary-container` 大色块（换主题会变成刺眼整块主色），改为 `--nt-surface-container` 中性底 + `--nt-outline-variant` 描边 + `--nt-primary` 文字；本地预览新增 `preview/theme.js` 和手机外框“主题”下拉（默认紫、翡翠绿、薄荷玻璃、海洋蓝、暖阳橙、粉紫，深浅色），用 `?theme=mint` 等查看。
@@ -43,7 +44,7 @@
 - 顶部：搜索框、标签按钮、排序按钮（上下双箭头）、更多（`…`）
 - 标签筛选 chips、固定高度卡片墙、右下角 `+` 新建便签
 - 卡片：固定高度（默认 156px，可在设置里切紧凑/宽松），标题最多两行（标题不参与 flex 压缩），Markdown 正文预览（默认 6 行，可设 3/4/6）、底部只显示**修改时间**（无“修改”字样）、置顶标记（可只留旗子图标）、标签名和圆点在右侧
-- 排序：主列表右上角排序按钮，可选按**修改时间、创建时间、标签颜色**；默认修改时间倒序，**便签墙中置顶便签始终排最前**；归档和回收站仍按各自时间排序
+- 排序：主列表右上角排序按钮，可选**手动排序、按修改时间、按创建时间、按标签颜色**；默认修改时间倒序，**便签墙中置顶便签始终排最前**；归档和回收站仍按各自时间排序。手动排序下卡片右上角有拖动手柄（选中/多选时不显示），可拖动或聚焦手柄用方向键调整；置顶便签和未置顶便签不能跨组拖动
 - 多选：长按卡片（约 500ms）或 `… → 多选`；顶部显示“已选 N 项 / 全选 / 取消全选 / X”；底部按页面提供批量操作：
   - 便签墙：置顶/取消置顶、标签、分享、归档、删除（移到回收站）
   - 归档：标签、分享、取消归档、删除
@@ -54,7 +55,7 @@
 - 条目便签查看模式每行右侧的菜单是竖排三点（自绘 SVG），按钮视觉宽 32px、`::before` 扩展到 44px 触控区
 - 便签详情/编辑页不再有插件自己的返回按钮；返回统一用宿主：手机左上角“‹ 便签”、电脑标题上方路径。编辑时宿主返回先退出编辑，再返回列表（`registerBack` 的 `editorDrop`/`editLayerDrop`）
 - 便签详情 `…` 菜单：归档/取消归档、复制文本、分享、转为整篇/条目便签、移到回收站；回收站内有恢复/彻底删除
-- 列表状态：`nt.device.storage` 的 `ui:list` 保存按设备上的 `{filter, sort, scroll}`；`loadListUi()` 启动时读取，`setView("list")` 和首次 `reload()` 后恢复滚动；NextTodo 切页重建插件页的行为没变，插件只恢复状态。切换归档/回收站不会覆盖已保存的便签墙筛选；改筛选会回到列表顶部。
+- 列表状态：`nt.device.storage` 的 `ui:list` 保存按设备上的 `{filter, sort, scroll}`（`sort` 可为 `manual`）；`loadListUi()` 启动时读取，`setView("list")` 和首次 `reload()` 后恢复滚动；NextTodo 切页重建插件页的行为没变，插件只恢复状态。切换归档/回收站不会覆盖已保存的便签墙筛选；改筛选会回到列表顶部。手动便签顺序单独存同步 `nt.storage` 的 `noteOrder`（`{v:1,ids:[...]}`），标签顺序存 `tagOrder`；新便签首次保存时写入顺序，新建标签、删除标签、导入和拖曳后也会更新；导出文件包含 `tagOrder`/`noteOrder`，导入时尽量保留。
 - `reload()` 在非编辑、没有待处理卡片 item 且 `notes`/`tags` 未变化时直接返回，不再重画：插件首次发布小组件卡片会改变 `plugin_cards`，宿主因此发 `data` 事件，旧逻辑会再跑一遍 `reload()`/`render()`，在电脑上看起来像刷新了两次。宿主的 `data` 事件本身就包含 `plugin_data`/`plugin_cards` 变化。
 
 ### 两种便签类型
@@ -76,13 +77,14 @@
 ### 标签
 
 - 便签顶部只显示当前标签（没有时显示“未分类”），点它打开**标签选择面板**：搜索、点标签立即换上、输入新名字出现“新建‘…’”行；点新建行进入颜色表单，保存后新标签直接贴到当前便签。
-- 右上角标签图标和筛选条末尾的 `+ 标签` 打开**标签管理面板**：搜索、新建标签、点一行编辑名称/颜色、表单内删除。打开面板本身不弹键盘；点“新建标签”或搜索新名字后打开表单时自动聚焦名称输入框。
+- 右上角标签图标和筛选条末尾的 `+ 标签` 打开**标签管理面板**：搜索、新建标签、点一行编辑名称/颜色、表单内删除；搜索为空时每行左侧有拖动手柄，可拖动或聚焦手柄用 ↑/↓ 调整标签顺序，搜索时隐藏手柄。打开面板本身不弹键盘；点“新建标签”或搜索新名字后打开表单时自动聚焦名称输入框。
 - 颜色支持：14 个 NextTodo 预设色、“默认”（`color: null`，主题默认圆点/无色）和“自定义” `#rrggbb`。自定义面板沿用本体的交互：SV 方块 + 色相条 + 十六进制输入（`src/picker.ts`）；新建默认选“默认”，可直接添加。
 - 名称比较使用 `tagNameKey()`（NFKC、合并多余空格、忽略大小写）**禁止重名**；回车或“添加”保存后回到列表，不再自动开始命名下一个。
-- 标签列表全部显示并可滚动（`.tag-list { flex: none }` + `.sheet-body { min-height: 0; }`）；行是整宽按钮，`border-radius: 0` 由 `.tag-list` 统一裁圆角。
+- 标签列表全部显示并可滚动（`.tag-list { flex: none }` + `.sheet-body { min-height: 0; }`）；行是整宽按钮，`border-radius: 0` 由 `.tag-list` 统一裁圆角。管理面板用 `.tag-manage-row` 包裹手柄和 `.tag-row`（不能把按钮嵌进按钮）；选择面板仍直接用 `.tag-row`。
 - 同一张便签一个标签；标签颜色用于卡片整体着色、卡片右下角标签胶囊、筛选条、便签顶部标签胶囊和标签列表圆点，便签内部仍使用默认底色（用户明确不要内部跟随标签色）。
 - 数据：`Tag.color` 为 `TagColor | null`（预设名或 `#rrggbb`）；旧数据缺失/非法颜色按“默认”读入；导出/导入保留自定义颜色；按颜色排序时预设色按 NextTodo 调色板顺序，自定义色按色相排在其后，无颜色最后。
 - `loadAll()` 会把旧数据里归一化后同名的标签合并（保留最早的一个），便签引用自动指向保留的标签；`mergeImport()` 导入时也按名称映射，避免导入产生重名
+- `loadAll()` 同时返回 `tagOrder`/`noteOrder` 并归一化：旧数据没有顺序 key 时标签按 `created`、便签按 `updated` 倒序作为初始手动顺序；没有顺序记录的便签会排到最前（新设备同步来的新便签更容易看到），无效/重复 ID 会被过滤；标签重名合并时旧 ID 会映射到保留标签
 - 已知小遗留：被合并的重复标签 key 仍在 storage 里；若以后删除/重命名保留的标签，隐藏的旧 key 可能在下次加载时“复活”，后续可考虑在做标签编辑时清理同名的隐藏标签
 
 ### 手机小组件
@@ -149,7 +151,7 @@
 | `preview/theme.js` | 预览主题预设（默认紫、翡翠绿、薄荷玻璃、海洋蓝、暖阳橙、粉紫，含浅/深色）；`?theme=mint&dark=1` 通过 `--nt-*` 设置变量，`phone.html` 的主题下拉也用这份 |
 | `preview/components.js` | mock `nt-button`、`nt-icon`、`nt-empty`、`nt-markdown`、`nt-card`、`nt-segmented` 等 |
 | `preview/serve.mjs` | 本地预览 HTTP 服务（默认 127.0.0.1:5173） |
-| `preview/test.mjs` | headless Chrome 功能测试（当前 251 项，含卡片发布、颜色排序、1.9 `data-open` 直达编辑器、item 消费后清地址/切标签回来不重开、`showKeyboard` 调用及模拟宿主失焦后输入框恢复焦点、旧版就绪大按钮与取消切换、重复点同一 item、切语言不误触发、字体 `display:block` 改 `swap`、标签默认/自定义色/选择器新建/管理删除/卡片与筛选条着色、多选/单条分享与退出多选、列表筛选/排序/滚动跨页面重建恢复、整篇便签列表回车续写与 Shift+Enter 普通换行、2×2 标题与长方形按钮、中性大按钮、主题切换、`card.action`/`card.refresh` 预览、设置页全部显示偏好、紧凑列表与数据不变、竖排三点与宿主返回） |
+| `preview/test.mjs` | headless Chrome 功能测试（当前 266 项，含卡片发布、颜色排序、1.9 `data-open` 直达编辑器、item 消费后清地址/切标签回来不重开、`showKeyboard` 调用及模拟宿主失焦后输入框恢复焦点、旧版就绪大按钮与取消切换、重复点同一 item、切语言不误触发、字体 `display:block` 改 `swap`、标签默认/自定义色/选择器新建/管理删除/卡片与筛选条着色、标签拖曳与键盘排序、便签手动拖曳/键盘排序与置顶边界、多选/单条分享与退出多选、列表筛选/排序/滚动跨页面重建恢复、整篇便签列表回车续写与 Shift+Enter 普通换行、2×2 标题与长方形按钮、中性大按钮、主题切换、`card.action`/`card.refresh` 预览、设置页全部显示偏好、紧凑列表与数据不变、竖排三点与宿主返回） |
 | `preview/shots.mjs` | 生成根目录 5 张打包截图 + `preview/out/` 布局/主题/设置页/宽屏详情截图 |
 | `preview/widget.html` | 模拟手机桌面“插件卡片”小组件：shadow root + `cards.css` 画 `card:quick` 的 `html`；默认按 1.9 处理 `[data-open]`（带 `item` 打开 `page.html`），勾选“模拟旧版”或 `?legacy=1` 时只处理 `[data-action]`，通过隐藏的 `preview/background.html` 跑真实后台 `card.action`/`card.refresh` |
 | `preview/cdp.mjs` | 启动 Chrome/Edge CDP 与本地服务器 |
@@ -160,7 +162,9 @@
 - `renderHeader`、`renderList`、`noteCard`、`visibleNotes`、`compareNotes`：顶栏/卡片/排序
 - `loadListUi`、`saveListUi`、`scheduleSaveListUi`、`restoreListScroll`、`selectFilter`：通过 `nt.device.storage` 记住列表的筛选/排序/滚动；`shareNotes`：与复制相同的正文分享，完成后调用方退出多选
 - `renderNote`、`renderEntriesView`、`renderEntriesEdit`、`createEntryEditRow`、`createTextEditRow`：两种便签的查看/编辑
-- `attachDragHandle`：条目拖拽排序
+- `attachDragHandle`：条目拖拽排序（编辑模式左侧手柄）
+- `attachNoteDragHandle`、`reorderVisibleNotes`、`moveVisibleNote`：便签手动排序的卡片拖拽、键盘移动和可见列表/置顶分组边界；`queueNoteOrderSave`/`rememberNoteInOrder` 管理 `noteOrder` 写入
+- `attachTagDragHandle`、`reorderTags`、`moveTag`：标签管理面板的拖拽/键盘排序与 `tagOrder` 写入
 - `startSelecting`、`updateSelectionUi`、`bulkApply`、`bulkTag`、`openBulkTagSheet`：多选
 - `openTagSheet`/`buildTagSheet`（标签管理）、`openTagPicker`/`buildTagPicker`（标签选择/新建）、`openTagForm`/`buildTagForm`/`submitTagForm`（新建/编辑/删除）、`deleteTag`、`refreshOpenTagList`：标签流程；`src/color.ts`/`src/picker.ts` 负责颜色
 - `openSheet`、`buildKindSheet`、`convertKind`：通用弹层/新建类型/类型转换
@@ -224,6 +228,7 @@ node preview/shots.mjs       # 重新生成根目录 5 张截图和 preview/out
 - 卡片底部曾同时显示创建和修改时间，用户觉得喧宾夺主；现在**卡片只显示修改时间（无标签字样）**；创建时间只在便签底部和字数同一行（带“创建”）
 - 排序按钮只在主列表右上角显示；归档/回收站保持自己的排序
 - 拖拽排序不要改回“点击手柄打开菜单/上下移”；条目菜单里已移除上下移
+- 标签和便签的拖曳排序用独立的手柄按钮（不能把 `<button>` 嵌套在便签卡片或标签行按钮里）；便签手动排序是排序菜单里的一个模式，不要做成拖动就悄悄改排序模式。置顶便签始终在未置顶便签之前，拖拽/键盘移动都要限制在各自分组内。
 - 标签面板默认显示列表，打开时不自动聚焦/弹键盘；点“新建标签”或搜索新名字后才打开表单并聚焦名称；新建默认选“默认”色；保存后回到列表（用户 2026-12-31 要求参考本体优化添加流程，覆盖了旧版“打开就显示表单、必须选颜色、留在表单”的做法）
 - 分享必须和单条“复制文本”一致：只分享 `note.text`（正文，不含标题），多条用空行分隔；多选分享完成后必须退出多选（用户明确要求，不要只分享不退出）。宿主没有分享/分享不支持时退回复制。
 - 列表筛选/排序/滚动要按设备记住；NextTodo 切页重建插件页的行为仍在，插件无法阻止，只能恢复状态；不要把筛选/排序存到 `nt.storage`（那会跨设备同步），用 `nt.device.storage` 的 `ui:list`。

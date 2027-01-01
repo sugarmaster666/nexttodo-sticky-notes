@@ -18,7 +18,9 @@ import {
   removeNote,
   removeTag,
   saveNote,
+  saveNoteOrder,
   saveTag,
+  saveTagOrder,
   tagNameKey,
   usageBytes,
   type ImportData,
@@ -121,12 +123,16 @@ let lang: Lang = langOf(nt.context.language);
 let S: Strings = dict(lang);
 let notes: Note[] = [];
 let tags: Tag[] = [];
+let noteOrder: string[] = [];
+let persistedNoteOrder = new Set<string>();
+let noteOrderSaving = false;
+let noteOrderPending = false;
 let view: "list" | "archive" | "trash" = "list";
 let filter: "all" | "none" | string = "all";
 let query = "";
 let selecting = false;
 const LIST_UI_KEY = "ui:list";
-type ListSort = "updated" | "created" | "color";
+type ListSort = "manual" | "updated" | "created" | "color";
 let sortMode: ListSort = "updated";
 type ListUiState = { filter: string; sort: ListSort; scroll: number };
 let listUi: Partial<ListUiState> = {};
@@ -349,11 +355,52 @@ function editingNote(): Note | undefined {
 }
 
 function sortedTags(): Tag[] {
-  return [...tags].sort((a, b) => a.created - b.created);
+  return [...tags];
 }
 
 function isListSort(value: unknown): value is ListSort {
-  return value === "updated" || value === "created" || value === "color";
+  return value === "manual" || value === "updated" || value === "created" || value === "color";
+}
+
+/** Manual order, with notes that arrived without an entry shown first (newest first). */
+function manualNoteCompare(a: Note, b: Note): number {
+  const ai = noteOrder.indexOf(a.id);
+  const bi = noteOrder.indexOf(b.id);
+  if (ai === -1 && bi === -1) return b.updated - a.updated || b.created - a.created;
+  if (ai === -1) return -1;
+  if (bi === -1) return 1;
+  return ai - bi;
+}
+
+function queueNoteOrderSave(): void {
+  if (noteOrderSaving) {
+    noteOrderPending = true;
+    return;
+  }
+  const snapshot = [...noteOrder];
+  noteOrderSaving = true;
+  void saveNoteOrder(snapshot)
+    .then(() => {
+      if (JSON.stringify(noteOrder) === JSON.stringify(snapshot)) persistedNoteOrder = new Set(snapshot);
+    })
+    .catch((error) => {
+      showToast(isFull(error) ? S.storageFull : S.saveFailed);
+      void reload();
+    })
+    .finally(() => {
+      noteOrderSaving = false;
+      if (noteOrderPending) {
+        noteOrderPending = false;
+        queueNoteOrderSave();
+      }
+    });
+}
+
+/** The first save of a new note also records its place in manual order. */
+function rememberNoteInOrder(noteId: string): void {
+  if (persistedNoteOrder.has(noteId)) return;
+  persistedNoteOrder.add(noteId);
+  queueNoteOrderSave();
 }
 
 async function loadListUi(): Promise<void> {
@@ -559,6 +606,7 @@ function renderHeader(): void {
 }
 
 function compareNotes(a: Note, b: Note): number {
+  if (sortMode === "manual") return manualNoteCompare(a, b);
   if (sortMode === "created") return b.created - a.created || b.updated - a.updated;
   if (sortMode === "color") {
     const rankA = colorOrder(tagOf(a.tag)?.color ?? null);
@@ -666,6 +714,243 @@ function makeTagChip(tag: Tag | null, label: string, onSelect: () => void): HTML
   return button;
 }
 
+function makeDragHandle(className: string, label: string): HTMLButtonElement {
+  const handle = document.createElement("button");
+  handle.type = "button";
+  handle.className = `icon-btn ${className}`;
+  handle.setAttribute("aria-label", label);
+  handle.title = label;
+  handle.innerHTML =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 9 4-4 4 4"/><path d="m16 15-4 4-4-4"/></svg>';
+  return handle;
+}
+
+function noteGroupBounds(list: Note[], index: number): [number, number] {
+  const pinned = list[index]?.pinned === true;
+  let min = 0;
+  let max = list.length - 1;
+  if (pinned) {
+    for (let i = 0; i < list.length; i += 1) {
+      if (!list[i].pinned) {
+        max = i - 1;
+        break;
+      }
+    }
+  } else {
+    for (let i = 0; i < list.length; i += 1) {
+      if (!list[i].pinned) {
+        min = i;
+        break;
+      }
+    }
+  }
+  return [min, max];
+}
+
+/** Reorders the visible part of the manual list, leaving filtered-out notes where they are. */
+function reorderVisibleNotes(visibleIds: string[], from: number, to: number, focusId?: string): void {
+  if (from === to || from < 0 || to < 0 || from >= visibleIds.length || to >= visibleIds.length) return;
+  const nextVisible = [...visibleIds];
+  const [moved] = nextVisible.splice(from, 1);
+  nextVisible.splice(to, 0, moved);
+  const base = [...notes].sort(
+    (a, b) => Number(b.pinned) - Number(a.pinned) || manualNoteCompare(a, b),
+  );
+  const visibleSet = new Set(visibleIds);
+  const slots: number[] = [];
+  base.forEach((note, index) => {
+    if (visibleSet.has(note.id)) slots.push(index);
+  });
+  if (slots.length !== nextVisible.length) return;
+  const nextOrder = base.map((note) => note.id);
+  slots.forEach((slot, index) => {
+    nextOrder[slot] = nextVisible[index];
+  });
+  noteOrder = nextOrder;
+  render();
+  if (focusId) {
+    requestAnimationFrame(() => {
+      const cell = [...ui.grid.querySelectorAll<HTMLElement>(".note-cell")].find(
+        (item) => item.dataset.id === focusId,
+      );
+      cell?.querySelector<HTMLButtonElement>(".note-drag-handle")?.focus({ preventScroll: true });
+    });
+  }
+  queueNoteOrderSave();
+}
+
+function moveVisibleNote(index: number, delta: number, list: Note[]): void {
+  const [min, max] = noteGroupBounds(list, index);
+  const target = index + delta;
+  if (target < min || target > max) return;
+  const ids = list.map((note) => note.id);
+  reorderVisibleNotes(ids, index, target, ids[index]);
+}
+
+/** Dragging the handle moves a card in the grid; the cards it passes slide aside. */
+function attachNoteDragHandle(handle: HTMLButtonElement, cell: HTMLElement, index: number, list: Note[]): void {
+  let scrollTimer: number | undefined;
+  let pointerId: number | null = null;
+  let dragging = false;
+  let startX = 0;
+  let startY = 0;
+  let lastX = 0;
+  let lastY = 0;
+  let startScrollTop = 0;
+  let finalIndex = index;
+  let order: HTMLElement[] = [];
+  let tops: number[] = [];
+  let lefts: number[] = [];
+  let heights: number[] = [];
+  let widths: number[] = [];
+  const [minIndex, maxIndex] = noteGroupBounds(list, index);
+
+  const stopAutoScroll = () => {
+    if (scrollTimer !== undefined) {
+      clearInterval(scrollTimer);
+      scrollTimer = undefined;
+    }
+  };
+  const layoutCells = () => {
+    order = [...ui.grid.querySelectorAll<HTMLElement>(".note-cell")];
+    tops = order.map((item) => item.offsetTop);
+    lefts = order.map((item) => item.offsetLeft);
+    heights = order.map((item) => item.offsetHeight);
+    widths = order.map((item) => item.offsetWidth);
+  };
+  const updateDrag = () => {
+    if (!dragging) return;
+    const scrollDelta = ui.scroller.scrollTop - startScrollTop;
+    cell.style.transform = `translate(${lastX - startX}px, ${lastY - startY + scrollDelta}px)`;
+    const gridRect = ui.grid.getBoundingClientRect();
+    const pointerX = lastX - gridRect.left;
+    const pointerY = lastY - gridRect.top;
+    let count = 0;
+    for (let i = 0; i < order.length; i += 1) {
+      if (i === index) continue;
+      if (pointerY > tops[i] + heights[i]) count += 1;
+      else if (pointerY >= tops[i] && pointerX > lefts[i] + widths[i] / 2) count += 1;
+    }
+    finalIndex = Math.min(maxIndex, Math.max(minIndex, count));
+    const finalOrder: number[] = [];
+    for (let i = 0; i < order.length; i += 1) if (i !== index) finalOrder.push(i);
+    finalOrder.splice(finalIndex, 0, index);
+    for (let pos = 0; pos < finalOrder.length; pos += 1) {
+      const i = finalOrder[pos];
+      if (i === index) continue;
+      const dx = Math.round(lefts[pos] - lefts[i]);
+      const dy = Math.round(tops[pos] - tops[i]);
+      order[i].style.transform = dx === 0 && dy === 0 ? "" : `translate(${dx}px, ${dy}px)`;
+    }
+  };
+  const autoScroll = () => {
+    if (!dragging) return;
+    const rect = ui.scroller.getBoundingClientRect();
+    const edge = 56;
+    const before = ui.scroller.scrollTop;
+    if (lastY < rect.top + edge) ui.scroller.scrollTop -= 10;
+    else if (lastY > rect.bottom - edge) ui.scroller.scrollTop += 10;
+    if (ui.scroller.scrollTop !== before) updateDrag();
+  };
+  const startDrag = () => {
+    if (dragging) return;
+    layoutCells();
+    dragging = true;
+    startScrollTop = ui.scroller.scrollTop;
+    cell.classList.add("dragging");
+    handle.classList.add("on");
+    if (nt.context.can.vibrate) void nt.device.vibrate(15).catch(() => {});
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && active !== handle) active.blur();
+    stopAutoScroll();
+    scrollTimer = window.setInterval(autoScroll, 50);
+    updateDrag();
+  };
+  const cleanup = (event?: PointerEvent) => {
+    stopAutoScroll();
+    if (event && pointerId !== null) {
+      try {
+        handle.releasePointerCapture(pointerId);
+      } catch {
+        // The browser may have released it already.
+      }
+    }
+    window.removeEventListener("pointermove", onMove);
+    window.removeEventListener("pointerup", onEnd);
+    window.removeEventListener("pointercancel", onCancel);
+    pointerId = null;
+    dragging = false;
+    handle.classList.remove("on");
+    cell.classList.remove("dragging");
+    for (const item of order) item.style.transform = "";
+    order = [];
+    tops = [];
+    lefts = [];
+    heights = [];
+    widths = [];
+  };
+  const onMove = (event: PointerEvent) => {
+    if (event.pointerId !== pointerId) return;
+    lastX = event.clientX;
+    lastY = event.clientY;
+    if (!dragging) {
+      if (Math.abs(event.clientX - startX) < 2 && Math.abs(event.clientY - startY) < 2) return;
+      event.preventDefault();
+      startDrag();
+      return;
+    }
+    event.preventDefault();
+    updateDrag();
+  };
+  const onEnd = (event: PointerEvent) => {
+    if (event.pointerId !== pointerId) return;
+    if (!dragging) {
+      cleanup(event);
+      return;
+    }
+    const target = finalIndex;
+    cleanup(event);
+    if (target !== index) {
+      const ids = list.map((note) => note.id);
+      reorderVisibleNotes(ids, index, target);
+    }
+  };
+  const onCancel = (event: PointerEvent) => {
+    if (event.pointerId !== pointerId) return;
+    cleanup(event);
+  };
+  handle.addEventListener("pointerdown", (event) => {
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    event.preventDefault();
+    pointerId = event.pointerId;
+    startX = event.clientX;
+    startY = event.clientY;
+    lastX = event.clientX;
+    lastY = event.clientY;
+    startScrollTop = ui.scroller.scrollTop;
+    finalIndex = index;
+    dragging = false;
+    order = [];
+    tops = [];
+    lefts = [];
+    heights = [];
+    widths = [];
+    handle.setPointerCapture(event.pointerId);
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onEnd);
+    window.addEventListener("pointercancel", onCancel);
+  });
+  handle.addEventListener("keydown", (event) => {
+    if (event.key === "ArrowUp" || event.key === "ArrowLeft") {
+      event.preventDefault();
+      moveVisibleNote(index, -1, list);
+    } else if (event.key === "ArrowDown" || event.key === "ArrowRight") {
+      event.preventDefault();
+      moveVisibleNote(index, 1, list);
+    }
+  });
+}
+
 function renderChips(): void {
   const chips: HTMLElement[] = [];
   chips.push(makeChip(S.all, null, filter === "all", () => selectFilter("all"), false));
@@ -677,7 +962,10 @@ function renderChips(): void {
   ui.chips.replaceChildren(...chips);
 }
 
-function noteCard(note: Note): HTMLButtonElement {
+function noteCard(note: Note, index: number, list: Note[]): HTMLElement {
+  const cell = document.createElement("div");
+  cell.className = "note-cell";
+  cell.dataset.id = note.id;
   const card = document.createElement("button");
   card.type = "button";
   card.className = "note-card";
@@ -794,7 +1082,14 @@ function noteCard(note: Note): HTMLButtonElement {
     card.addEventListener("pointerleave", clearPress);
     card.addEventListener("contextmenu", (event) => event.preventDefault());
   }
-  return card;
+  cell.append(card);
+  if (view === "list" && sortMode === "manual" && !selecting) {
+    cell.classList.add("manual");
+    const handle = makeDragHandle("note-drag-handle", S.dragNote);
+    attachNoteDragHandle(handle, cell, index, list);
+    cell.append(handle);
+  }
+  return cell;
 }
 
 function renderList(): void {
@@ -805,7 +1100,7 @@ function renderList(): void {
     const visibleIds = new Set(list.map((note) => note.id));
     for (const id of [...selectedIds]) if (!visibleIds.has(id)) selectedIds.delete(id);
   }
-  ui.grid.replaceChildren(...list.map(noteCard));
+  ui.grid.replaceChildren(...list.map((note, index) => noteCard(note, index, list)));
   ui.grid.hidden = list.length === 0;
   ui.empty.hidden = list.length > 0;
   updateSelectionUi(list);
@@ -1454,9 +1749,9 @@ function attachDragHandle(handle: HTMLButtonElement, row: HTMLElement, index: nu
         // The browser may have released it already.
       }
     }
-    handle.removeEventListener("pointermove", onMove);
-    handle.removeEventListener("pointerup", onEnd);
-    handle.removeEventListener("pointercancel", onCancel);
+    window.removeEventListener("pointermove", onMove);
+    window.removeEventListener("pointerup", onEnd);
+    window.removeEventListener("pointercancel", onCancel);
     pointerId = null;
     dragging = false;
     handle.classList.remove("on");
@@ -1519,9 +1814,9 @@ function attachDragHandle(handle: HTMLButtonElement, row: HTMLElement, index: nu
     tops = [];
     heights = [];
     handle.setPointerCapture(event.pointerId);
-    handle.addEventListener("pointermove", onMove);
-    handle.addEventListener("pointerup", onEnd);
-    handle.addEventListener("pointercancel", onCancel);
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onEnd);
+    window.addEventListener("pointercancel", onCancel);
   });
   handle.addEventListener("keydown", (event) => {
     if (event.key === "ArrowUp") {
@@ -1722,6 +2017,7 @@ function createNote(kind: NoteKind): void {
   const preset = filter !== "all" && filter !== "none" && tagOf(filter) ? filter : null;
   const note = newNote(preset, kind);
   notes.push(note);
+  noteOrder.unshift(note.id);
   isNewNote = true;
   openEditor(note.id, true);
 }
@@ -1855,6 +2151,7 @@ async function persistEditing(): Promise<void> {
   try {
     await saveNote(snapshot);
     savedOnce.add(note.id);
+    rememberNoteInOrder(note.id);
     lastWriteAt = Date.now();
     if (editingId === note.id && !dirty) setStatus(S.saved);
     updateCount();
@@ -1889,6 +2186,7 @@ async function saveInBackground(snapshot: Note, tries = 0): Promise<void> {
   try {
     await saveNote(snapshot);
     savedOnce.add(snapshot.id);
+    rememberNoteInOrder(snapshot.id);
     lastWriteAt = Date.now();
   } catch (error) {
     if (errorCode(error) === "too_fast" && tries < 15) {
@@ -1910,6 +2208,7 @@ async function saveNoteNow(note: Note): Promise<void> {
   try {
     await saveNote(snapshot);
     savedOnce.add(note.id);
+    rememberNoteInOrder(note.id);
     lastWriteAt = Date.now();
     render();
   } catch (error) {
@@ -2149,12 +2448,13 @@ function openMoreSheet(): void {
 async function openSortMenu(): Promise<void> {
   const check = (mode: typeof sortMode) => (sortMode === mode ? "✓ " : "");
   const options = [
+    { value: "manual", label: `${check("manual")}${S.sortManual}` },
     { value: "updated", label: `${check("updated")}${S.sortUpdated}` },
     { value: "created", label: `${check("created")}${S.sortCreated}` },
     { value: "color", label: `${check("color")}${S.sortColor}` },
   ];
   const choice = await nt.ui.choose(options, { at: ui.sortBtn });
-  if (choice === "updated" || choice === "created" || choice === "color") {
+  if (choice === "manual" || choice === "updated" || choice === "created" || choice === "color") {
     sortMode = choice;
     render();
     if (view === "list") saveListUi();
@@ -2297,6 +2597,7 @@ async function toggleArchive(note: Note): Promise<void> {
   try {
     await saveNote(snapshot);
     savedOnce.add(note.id);
+    rememberNoteInOrder(note.id);
     lastWriteAt = Date.now();
     showToast(archiving ? S.archived : S.unarchived);
   } catch (error) {
@@ -2318,6 +2619,7 @@ async function trashNote(note: Note): Promise<void> {
   try {
     await saveNote(snapshot);
     savedOnce.add(note.id);
+    rememberNoteInOrder(note.id);
     lastWriteAt = Date.now();
     showToast(S.trashed);
   } catch (error) {
@@ -2334,6 +2636,7 @@ async function restoreNote(note: Note): Promise<void> {
   try {
     await saveNote(snapshot);
     savedOnce.add(note.id);
+    rememberNoteInOrder(note.id);
     lastWriteAt = Date.now();
     showToast(S.restored);
   } catch (error) {
@@ -2437,6 +2740,7 @@ async function bulkApply(action: BulkAction): Promise<void> {
         } else {
           await saveNote({ ...note });
           savedOnce.add(note.id);
+          rememberNoteInOrder(note.id);
           lastWriteAt = Date.now();
         }
       } catch (error) {
@@ -2471,6 +2775,7 @@ async function bulkTag(tagId: string | null): Promise<void> {
       try {
         await saveNote({ ...note });
         savedOnce.add(note.id);
+        rememberNoteInOrder(note.id);
         lastWriteAt = Date.now();
       } catch (error) {
         failure = error;
@@ -2595,6 +2900,7 @@ async function submitTagForm(): Promise<void> {
   }
   try {
     await saveTag(tag);
+    if (!existing) await saveTagOrder(tags.map((item) => item.id)).catch(() => {});
     const target = tagFormReturn === "pick" ? tagPickTarget : null;
     tagFormId = null;
     tagFormName = "";
@@ -2630,6 +2936,7 @@ async function deleteTag(tag: Tag): Promise<void> {
     return;
   }
   tags = tags.filter((item) => item.id !== tag.id);
+  void saveTagOrder(tags.map((item) => item.id)).catch(() => {});
   for (const note of notes) if (note.tag === tag.id) note.tag = null;
   if (filter === tag.id) filter = "all";
   if (tagFormId === tag.id) {
@@ -2722,6 +3029,187 @@ function filteredTags(): Tag[] {
   return sortedTags().filter((tag) => !key || tagNameKey(tag.name).includes(key));
 }
 
+function reorderTags(from: number, to: number, focusId?: string): void {
+  if (from === to || from < 0 || to < 0 || from >= tags.length || to >= tags.length) return;
+  const next = [...tags];
+  const [moved] = next.splice(from, 1);
+  next.splice(to, 0, moved);
+  tags = next;
+  render();
+  redrawSheet();
+  if (focusId) {
+    requestAnimationFrame(() => {
+      const row = [...ui.sheetBody.querySelectorAll<HTMLElement>(".tag-manage-row")].find(
+        (item) => item.dataset.id === focusId,
+      );
+      row?.querySelector<HTMLButtonElement>(".tag-drag-handle")?.focus({ preventScroll: true });
+    });
+  }
+  void saveTagOrder(tags.map((tag) => tag.id)).catch((error) => {
+    showToast(isFull(error) ? S.storageFull : S.saveFailed);
+    void reload();
+  });
+}
+
+function moveTag(index: number, delta: number, ordered: Tag[]): void {
+  const target = index + delta;
+  if (target < 0 || target >= ordered.length) return;
+  reorderTags(index, target, ordered[index].id);
+}
+
+/** Dragging the handle of a tag moves it among the other tags in the manager sheet. */
+function attachTagDragHandle(
+  handle: HTMLButtonElement,
+  row: HTMLElement,
+  index: number,
+  list: HTMLElement,
+  ordered: Tag[],
+): void {
+  let scrollTimer: number | undefined;
+  let pointerId: number | null = null;
+  let dragging = false;
+  let startY = 0;
+  let lastY = 0;
+  let startScrollTop = 0;
+  let finalIndex = index;
+  let order: HTMLElement[] = [];
+  let tops: number[] = [];
+  let heights: number[] = [];
+
+  const stopAutoScroll = () => {
+    if (scrollTimer !== undefined) {
+      clearInterval(scrollTimer);
+      scrollTimer = undefined;
+    }
+  };
+  const layoutRows = () => {
+    order = [...list.querySelectorAll<HTMLElement>(".tag-manage-row")];
+    tops = order.map((item) => item.offsetTop);
+    heights = order.map((item) => item.offsetHeight);
+  };
+  const updateDrag = () => {
+    if (!dragging) return;
+    const scrollDelta = ui.sheetBody.scrollTop - startScrollTop;
+    row.style.transform = `translateY(${lastY - startY + scrollDelta}px)`;
+    const pointerY = lastY - list.getBoundingClientRect().top;
+    let count = 0;
+    for (let i = 0; i < order.length; i += 1) {
+      if (i === index) continue;
+      if (pointerY > tops[i] + heights[i] / 2) count += 1;
+      else break;
+    }
+    finalIndex = count;
+    const finalOrder: number[] = [];
+    for (let i = 0; i < order.length; i += 1) if (i !== index) finalOrder.push(i);
+    finalOrder.splice(finalIndex, 0, index);
+    let running = 0;
+    for (const i of finalOrder) {
+      if (i !== index) {
+        const shift = Math.round(running - tops[i]);
+        order[i].style.transform = shift === 0 ? "" : `translateY(${shift}px)`;
+      }
+      running += heights[i];
+    }
+  };
+  const autoScroll = () => {
+    if (!dragging) return;
+    const scroller = ui.sheetBody;
+    const rect = scroller.getBoundingClientRect();
+    const edge = 48;
+    const before = scroller.scrollTop;
+    if (lastY < rect.top + edge) scroller.scrollTop -= 10;
+    else if (lastY > rect.bottom - edge) scroller.scrollTop += 10;
+    if (scroller.scrollTop !== before) updateDrag();
+  };
+  const startDrag = () => {
+    if (dragging) return;
+    layoutRows();
+    dragging = true;
+    startScrollTop = ui.sheetBody.scrollTop;
+    row.classList.add("dragging");
+    handle.classList.add("on");
+    if (nt.context.can.vibrate) void nt.device.vibrate(15).catch(() => {});
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && active !== handle) active.blur();
+    stopAutoScroll();
+    scrollTimer = window.setInterval(autoScroll, 50);
+    updateDrag();
+  };
+  const cleanup = (event?: PointerEvent) => {
+    stopAutoScroll();
+    if (event && pointerId !== null) {
+      try {
+        handle.releasePointerCapture(pointerId);
+      } catch {
+        // The browser may have released it already.
+      }
+    }
+    window.removeEventListener("pointermove", onMove);
+    window.removeEventListener("pointerup", onEnd);
+    window.removeEventListener("pointercancel", onCancel);
+    pointerId = null;
+    dragging = false;
+    handle.classList.remove("on");
+    row.classList.remove("dragging");
+    for (const item of order) item.style.transform = "";
+    order = [];
+    tops = [];
+    heights = [];
+  };
+  const onMove = (event: PointerEvent) => {
+    if (event.pointerId !== pointerId) return;
+    lastY = event.clientY;
+    if (!dragging) {
+      if (Math.abs(event.clientY - startY) < 2) return;
+      event.preventDefault();
+      startDrag();
+      return;
+    }
+    event.preventDefault();
+    updateDrag();
+  };
+  const onEnd = (event: PointerEvent) => {
+    if (event.pointerId !== pointerId) return;
+    if (!dragging) {
+      cleanup(event);
+      return;
+    }
+    const target = finalIndex;
+    cleanup(event);
+    if (target !== index) reorderTags(index, target);
+  };
+  const onCancel = (event: PointerEvent) => {
+    if (event.pointerId !== pointerId) return;
+    cleanup(event);
+  };
+  handle.addEventListener("pointerdown", (event) => {
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    event.preventDefault();
+    pointerId = event.pointerId;
+    startY = event.clientY;
+    lastY = event.clientY;
+    startScrollTop = ui.sheetBody.scrollTop;
+    finalIndex = index;
+    dragging = false;
+    order = [];
+    tops = [];
+    heights = [];
+    handle.setPointerCapture(event.pointerId);
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onEnd);
+    window.addEventListener("pointercancel", onCancel);
+  });
+  handle.addEventListener("keydown", (event) => {
+    if (event.key === "ArrowUp") {
+      event.preventDefault();
+      moveTag(index, -1, ordered);
+    } else if (event.key === "ArrowDown") {
+      event.preventDefault();
+      moveTag(index, 1, ordered);
+    }
+  });
+}
+
 function renderTagPickerList(list: HTMLElement, onPick: (tag: Tag | null) => void, clearLabel: string, selectedId: string | null): void {
   const name = tagQueryName();
   const filtered = filteredTags();
@@ -2776,11 +3264,13 @@ function buildTagPicker(body: HTMLElement, onPick: (tag: Tag | null) => void, cl
 function renderTagManagerList(list: HTMLElement): void {
   const name = tagQueryName();
   const filtered = filteredTags();
+  const sortable = tagQueryKey() === "";
   const nodes: HTMLElement[] = [];
   if (tagIsFresh(name)) {
     nodes.push(tagNewRow(fmt(S.tagNewNamed, { name }), () => openTagForm(null, name)));
   }
-  for (const tag of filtered) {
+  for (let index = 0; index < filtered.length; index += 1) {
+    const tag = filtered[index];
     const row = tagRow(tag, `#${tag.name}`, false);
     const count = document.createElement("span");
     count.className = "tag-row-count";
@@ -2793,9 +3283,19 @@ function renderTagManagerList(list: HTMLElement): void {
     chev.append(icon);
     row.append(count, chev);
     row.addEventListener("click", () => openTagForm(tag, tag.name));
-    nodes.push(row);
+    const wrap = document.createElement("div");
+    wrap.className = "tag-manage-row";
+    wrap.dataset.id = tag.id;
+    if (sortable) {
+      const handle = makeDragHandle("tag-drag-handle", S.dragTag);
+      attachTagDragHandle(handle, wrap, index, list, filtered);
+      wrap.append(handle);
+    }
+    wrap.append(row);
+    nodes.push(wrap);
   }
   if (filtered.length === 0 && !tagIsFresh(name)) nodes.push(tagHint(name ? S.tagSearchEmpty : S.noTags));
+  if (sortable && filtered.length > 1) nodes.push(tagHint(S.tagDragHint));
   list.replaceChildren(...nodes);
 }
 
@@ -3022,7 +3522,7 @@ function refreshOpenTagList(): void {
 /* --------------------------------------------------------- export / import */
 
 function doExport(): void {
-  const data = buildExport(notes, tags);
+  const data = buildExport(notes, tags, noteOrder);
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
   const now = new Date();
   const name = `sticky-notes-${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}.json`;
@@ -3039,6 +3539,7 @@ async function mergeImport(data: ImportData): Promise<{ added: number; updated: 
   let partial = false;
   const tagMap = new Map(tags.map((tag) => [tag.id, tag]));
   const nameMap = new Map(tags.map((tag) => [tagNameKey(tag.name), tag]));
+  const addedTagIds: string[] = [];
   for (const incomingTag of data.tags) {
     const key = tagNameKey(incomingTag.name);
     const byName = nameMap.get(key);
@@ -3055,6 +3556,7 @@ async function mergeImport(data: ImportData): Promise<{ added: number; updated: 
       await saveTag(incomingTag);
       tagMap.set(incomingTag.id, incomingTag);
       nameMap.set(key, incomingTag);
+      if (!current) addedTagIds.push(incomingTag.id);
     } catch (error) {
       if (errorCode(error) === "too_fast") {
         partial = true;
@@ -3063,7 +3565,18 @@ async function mergeImport(data: ImportData): Promise<{ added: number; updated: 
       throw error;
     }
   }
+  if (addedTagIds.length > 0) {
+    const incoming = data.tagOrder?.filter((id) => addedTagIds.includes(id)) ?? [];
+    const extra = addedTagIds.filter((id) => !incoming.includes(id));
+    try {
+      await saveTagOrder([...tags.map((tag) => tag.id), ...incoming, ...extra]);
+    } catch (error) {
+      if (errorCode(error) === "too_fast") partial = true;
+      else throw error;
+    }
+  }
   const noteMap = new Map(notes.map((note) => [note.id, note]));
+  const addedNoteIds: string[] = [];
   for (const incoming of data.notes) {
     if (partial) break;
     const current = noteMap.get(incoming.id);
@@ -3073,7 +3586,10 @@ async function mergeImport(data: ImportData): Promise<{ added: number; updated: 
     try {
       await saveNote(next);
       if (current) updated += 1;
-      else added += 1;
+      else {
+        added += 1;
+        addedNoteIds.push(next.id);
+      }
       noteMap.set(next.id, next);
     } catch (error) {
       if (errorCode(error) === "too_fast") {
@@ -3081,6 +3597,20 @@ async function mergeImport(data: ImportData): Promise<{ added: number; updated: 
         break;
       }
       throw error;
+    }
+  }
+  if (addedNoteIds.length > 0) {
+    const known = new Set(notes.map((note) => note.id));
+    const base = noteOrder.filter((id) => known.has(id));
+    const incoming = data.noteOrder?.filter((id) => addedNoteIds.includes(id)) ?? [];
+    const extra = addedNoteIds.filter((id) => !incoming.includes(id));
+    noteOrder = [...base, ...incoming, ...extra];
+    try {
+      await saveNoteOrder(noteOrder);
+      persistedNoteOrder = new Set(noteOrder);
+    } catch (error) {
+      if (errorCode(error) === "too_fast") partial = true;
+      else throw error;
     }
   }
   await reload();
@@ -3119,6 +3649,7 @@ async function reload(): Promise<void> {
   const [loaded, loadedPrefs] = await Promise.all([loadAll(), loadPrefs()]);
   if (token !== reloadToken) return;
   const prefsChanged = JSON.stringify(displayPrefs) !== JSON.stringify(loadedPrefs);
+  const noteOrderChanged = JSON.stringify(noteOrder) !== JSON.stringify(loaded.noteOrder);
   displayPrefs = loadedPrefs;
   applyDisplayPrefs(displayPrefs);
   if (
@@ -3126,6 +3657,7 @@ async function reload(): Promise<void> {
     editingId === null &&
     pendingCardItem === null &&
     !prefsChanged &&
+    !noteOrderChanged &&
     JSON.stringify(notes) === JSON.stringify(loaded.notes) &&
     JSON.stringify(tags) === JSON.stringify(loaded.tags)
   ) {
@@ -3135,7 +3667,10 @@ async function reload(): Promise<void> {
   for (const note of loaded.notes) savedOnce.add(note.id);
   const local = editingId !== null ? editingNote() : undefined;
   tags = loaded.tags;
+  noteOrder = loaded.noteOrder;
+  persistedNoteOrder = new Set(noteOrder);
   if (local && editingId !== null) {
+    if (!noteOrder.includes(local.id)) noteOrder = [local.id, ...noteOrder];
     const remote = loaded.notes.find((note) => note.id === local.id);
     if (!remote) {
       if (isNewNote || dirty || !hasContent(local)) {

@@ -33,6 +33,8 @@ export const MAX_NAME = 20;
 
 const NOTE_PREFIX = "note:";
 const TAG_PREFIX = "tag:";
+const TAG_ORDER_KEY = "tagOrder";
+const NOTE_ORDER_KEY = "noteOrder";
 const EXPORT_FORMAT = "nexttodo-sticky-notes";
 
 function finite(value: unknown, fallback: number): number {
@@ -112,12 +114,32 @@ async function read(keys: string[]): Promise<unknown[]> {
   );
 }
 
+function parseOrder(value: unknown): string[] {
+  const ids = Array.isArray(value)
+    ? value
+    : value && typeof value === "object" && Array.isArray((value as Record<string, unknown>).ids)
+      ? ((value as Record<string, unknown>).ids as unknown[])
+      : [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const id of ids) {
+    if (typeof id !== "string" || !id || seen.has(id)) continue;
+    seen.add(id);
+    out.push(id);
+  }
+  return out;
+}
+
 /** Reads every note and tag of this plugin from `nt.storage`, one key per item. */
-export async function loadAll(): Promise<{ notes: Note[]; tags: Tag[] }> {
+export async function loadAll(): Promise<{ notes: Note[]; tags: Tag[]; tagOrder: string[]; noteOrder: string[] }> {
   const keys = await nt.storage.keys();
   const noteKeys = keys.filter((key) => key.startsWith(NOTE_PREFIX));
   const tagKeys = keys.filter((key) => key.startsWith(TAG_PREFIX));
-  const [noteValues, tagValues] = await Promise.all([read(noteKeys), read(tagKeys)]);
+  const [noteValues, tagValues, orderValues] = await Promise.all([
+    read(noteKeys),
+    read(tagKeys),
+    read([TAG_ORDER_KEY, NOTE_ORDER_KEY]),
+  ]);
   const parsedTags = tagValues
     .map((value, index) => parseTag(value, tagKeys[index].slice(TAG_PREFIX.length)))
     .filter((tag): tag is Tag => tag !== null)
@@ -135,7 +157,22 @@ export async function loadAll(): Promise<{ notes: Note[]; tags: Tag[] }> {
     byName.set(key, tag);
     tags.push(tag);
   }
-  const tagIds = new Set(tags.map((tag) => tag.id));
+  const createdTags = [...tags];
+  const rawTagOrder = parseOrder(orderValues[0]).map((id) => mergedIds.get(id) ?? id);
+  const tagOrder: string[] = [];
+  const seenTags = new Set<string>();
+  for (const id of rawTagOrder) {
+    if (seenTags.has(id) || !tags.some((tag) => tag.id === id)) continue;
+    seenTags.add(id);
+    tagOrder.push(id);
+  }
+  for (const tag of createdTags) {
+    if (seenTags.has(tag.id)) continue;
+    seenTags.add(tag.id);
+    tagOrder.push(tag.id);
+  }
+  const orderedTags = tagOrder.map((id) => tags.find((tag) => tag.id === id)!).filter(Boolean);
+  const tagIds = new Set(orderedTags.map((tag) => tag.id));
   const notes = noteValues
     .map((value, index) => parseNote(value, noteKeys[index].slice(NOTE_PREFIX.length)))
     .filter((note): note is Note => note !== null && hasContent(note))
@@ -144,7 +181,27 @@ export async function loadAll(): Promise<{ notes: Note[]; tags: Tag[] }> {
       const tag = nextTag && tagIds.has(nextTag) ? nextTag : null;
       return tag === note.tag ? note : { ...note, tag };
     });
-  return { notes, tags };
+  const validNoteIds = new Set(notes.map((note) => note.id));
+  const keptNoteOrder: string[] = [];
+  const seenNotes = new Set<string>();
+  for (const id of parseOrder(orderValues[1])) {
+    if (!validNoteIds.has(id) || seenNotes.has(id)) continue;
+    seenNotes.add(id);
+    keptNoteOrder.push(id);
+  }
+  const missingNotes = notes
+    .filter((note) => !seenNotes.has(note.id))
+    .sort((a, b) => b.updated - a.updated || b.created - a.created)
+    .map((note) => note.id);
+  return { notes, tags: orderedTags, tagOrder, noteOrder: [...missingNotes, ...keptNoteOrder] };
+}
+
+export async function saveTagOrder(ids: string[]): Promise<void> {
+  await nt.storage.set(TAG_ORDER_KEY, { v: 1, ids: ids.filter((id) => typeof id === "string" && id) });
+}
+
+export async function saveNoteOrder(ids: string[]): Promise<void> {
+  await nt.storage.set(NOTE_ORDER_KEY, { v: 1, ids: ids.filter((id) => typeof id === "string" && id) });
 }
 
 export async function saveNote(note: Note): Promise<void> {
@@ -327,21 +384,31 @@ export interface ExportData {
   exportedAt: string;
   notes: Note[];
   tags: Tag[];
+  noteOrder?: string[];
+  tagOrder?: string[];
 }
 
-export function buildExport(notes: Note[], tags: Tag[]): ExportData {
-  return {
+export function buildExport(notes: Note[], tags: Tag[], noteOrder: string[] = []): ExportData {
+  const exportedNotes = notes.filter((note) => hasContent(note)).map((note) => ({ ...note }));
+  const exportedIds = new Set(exportedNotes.map((note) => note.id));
+  const data: ExportData = {
     format: EXPORT_FORMAT,
     version: 1,
     exportedAt: new Date().toISOString(),
-    notes: notes.filter((note) => hasContent(note)).map((note) => ({ ...note })),
+    notes: exportedNotes,
     tags: tags.map((tag) => ({ ...tag })),
+    tagOrder: tags.map((tag) => tag.id),
   };
+  const order = noteOrder.filter((id) => exportedIds.has(id));
+  if (order.length > 0) data.noteOrder = order;
+  return data;
 }
 
 export interface ImportData {
   notes: Note[];
   tags: Tag[];
+  tagOrder?: string[];
+  noteOrder?: string[];
 }
 
 /** Reads an exported JSON file, keeping the notes and tags that make sense. Throws when it isn't one. */
@@ -377,5 +444,11 @@ export function parseImport(text: string): ImportData {
     noteIds.add(note.id);
     notes.push(note);
   }
-  return { notes, tags };
+  const tagOrder = Array.isArray(data.tagOrder)
+    ? data.tagOrder.filter((id): id is string => typeof id === "string" && tagIds.has(id))
+    : undefined;
+  const noteOrder = Array.isArray(data.noteOrder)
+    ? data.noteOrder.filter((id): id is string => typeof id === "string" && noteIds.has(id))
+    : undefined;
+  return { notes, tags, tagOrder, noteOrder };
 }

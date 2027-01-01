@@ -110,6 +110,54 @@ const dragEntry = async (fromIndex, toIndex) => {
   await browser.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   await browser.wait(200);
 };
+const dragTag = async (fromIndex, toIndex) => {
+  const info = await browser.evaluate(`(() => {
+    const rows = [...document.querySelectorAll('.tag-list > .tag-manage-row')];
+    const handle = rows[${fromIndex}]?.querySelector('.tag-drag-handle');
+    const target = rows[${toIndex}];
+    if (!handle || !target) return null;
+    const hr = handle.getBoundingClientRect();
+    const tr = target.getBoundingClientRect();
+    return { x: hr.left + hr.width / 2, y: hr.top + hr.height / 2, targetY: ${toIndex < fromIndex ? "tr.top + 4" : "tr.bottom - 4"} };
+  })()`);
+  if (!info) throw new Error("tag drag target missing");
+  await browser.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: info.x, y: info.y, id: 1 }] });
+  await browser.wait(50);
+  for (let step = 1; step <= 6; step += 1) {
+    const y = info.y + ((info.targetY - info.y) * step) / 6;
+    await browser.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: info.x, y, id: 1 }] });
+    await browser.wait(30);
+  }
+  await browser.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await browser.wait(250);
+};
+const dragNote = async (fromIndex, toIndex) => {
+  const info = await browser.evaluate(`(() => {
+    const cells = [...document.querySelectorAll('#grid .note-cell')];
+    const handle = cells[${fromIndex}]?.querySelector('.note-drag-handle');
+    const target = cells[${toIndex}];
+    if (!handle || !target) return null;
+    const hr = handle.getBoundingClientRect();
+    const tr = target.getBoundingClientRect();
+    return {
+      x: hr.left + hr.width / 2,
+      y: hr.top + hr.height / 2,
+      targetX: ${toIndex < fromIndex ? "tr.left + 4" : "tr.right - 4"},
+      targetY: tr.top + tr.height / 2,
+    };
+  })()`);
+  if (!info) throw new Error("note drag target missing");
+  await browser.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: info.x, y: info.y, id: 1 }] });
+  await browser.wait(50);
+  for (let step = 1; step <= 8; step += 1) {
+    const x = info.x + ((info.targetX - info.x) * step) / 8;
+    const y = info.y + ((info.targetY - info.y) * step) / 8;
+    await browser.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y, id: 1 }] });
+    await browser.wait(30);
+  }
+  await browser.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await browser.wait(250);
+};
 
 try {
   await browser.setViewport(390, 844, 2, true);
@@ -1294,6 +1342,83 @@ try {
   );
   await browser.evaluate("window.__mock.back()");
   await browser.waitFor(`document.querySelector('#app')?.dataset.view === "list"`);
+
+  // Dragging tags and notes changes their order.
+  await browser.navigate(`${server.url}/preview/page.html?fresh=1&lang=zh`);
+  await browser.waitFor("!document.querySelector('#empty').hidden");
+  await browser.evaluate(`(async () => {
+    const set = (key, value) => window.__mock.storage.set(key, value);
+    await set("tag:a", { v: 1, id: "a", name: "甲", color: "red", created: 1 });
+    await set("tag:b", { v: 1, id: "b", name: "乙", color: "green", created: 2 });
+    await set("tag:c", { v: 1, id: "c", name: "丙", color: "blue", created: 3 });
+    const note = (id, title, created, updated, tag) => ({ v: 1, id, kind: "entries", title, text: title, tag, created, updated, pinned: false, archived: null, deleted: null });
+    await set("note:one", note("one", "第一条", 1000, 4000, "a"));
+    await set("note:two", note("two", "第二条", 2000, 3000, "b"));
+    await set("note:three", note("three", "第三条", 3000, 2000, "c"));
+    await set("note:four", note("four", "第四条", 4000, 1000, null));
+    return true;
+  })()`);
+  await browser.navigate(`${server.url}/preview/page.html?lang=zh`);
+  await browser.waitFor("document.querySelectorAll('.note-card').length === 4");
+  await click(".add-chip");
+  await browser.waitFor("!document.querySelector('#overlay').hidden");
+  const tagRows = () => browser.evaluate("[...document.querySelectorAll('.tag-list > .tag-manage-row .tag-row-name')].map((el) => el.textContent)");
+  assert(JSON.stringify(await tagRows()) === JSON.stringify(["#甲", "#乙", "#丙"]), "the tag manager lists tags in their saved order");
+  assert((await count(".tag-drag-handle")) === 3, "each tag row has a drag handle");
+  await dragTag(0, 2);
+  await browser.waitFor("[...document.querySelectorAll('.tag-list > .tag-manage-row .tag-row-name')].map((el) => el.textContent).join(',') === '#乙,#丙,#甲'");
+  assert(JSON.stringify((await get("tagOrder"))?.ids) === JSON.stringify(["b", "c", "a"]), "dragging a tag saves its new order");
+  await click("#sheet-close");
+  await browser.waitFor("document.querySelector('#overlay').hidden");
+  const chipTags = () => browser.evaluate("[...document.querySelectorAll('#chips .chip.tag-tint')].map((el) => el.textContent.trim())");
+  assert(JSON.stringify(await chipTags()) === JSON.stringify(["乙", "丙", "甲"]), "dragging a tag reorders the filter chips");
+  await browser.navigate(`${server.url}/preview/page.html?lang=zh`);
+  await browser.waitFor("document.querySelectorAll('.note-card').length === 4");
+  assert(JSON.stringify(await chipTags()) === JSON.stringify(["乙", "丙", "甲"]), "tag order survives a page rebuild");
+  await click(".add-chip");
+  await browser.waitFor("!document.querySelector('#overlay').hidden");
+  await browser.evaluate("document.querySelector('.tag-list > .tag-manage-row .tag-drag-handle').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }))");
+  await browser.waitFor("[...document.querySelectorAll('.tag-list > .tag-manage-row .tag-row-name')].map((el) => el.textContent).join(',') === '#丙,#乙,#甲'");
+  assert(JSON.stringify((await get("tagOrder"))?.ids) === JSON.stringify(["c", "b", "a"]), "arrow keys on a tag handle move it");
+  await setValue("#tag-search", "乙");
+  await browser.waitFor("document.querySelectorAll('.tag-drag-handle').length === 0");
+  assert(true, "tag drag handles hide while searching tags");
+  await setValue("#tag-search", "");
+  await browser.waitFor("document.querySelectorAll('.tag-drag-handle').length === 3");
+  await click("#sheet-close");
+  await browser.waitFor("document.querySelector('#overlay').hidden");
+
+  await browser.evaluate("window.__mock.nextChoose = 'manual'");
+  await click("#sort-btn");
+  await browser.waitFor("document.querySelectorAll('.note-drag-handle').length === 4");
+  assert(JSON.stringify(await titles()) === JSON.stringify(["第一条", "第二条", "第三条", "第四条"]), "manual sorting starts from the modified-time order");
+  assert((await browser.evaluate("window.__mock.deviceStorage.get('ui:list')?.sort")) === "manual", "the manual sort choice is saved on this device");
+  await dragNote(0, 2);
+  await browser.waitFor("[...document.querySelectorAll('.note-card .note-title')].map((el) => el.textContent).join(',') === '第二条,第三条,第一条,第四条'");
+  assert(JSON.stringify((await get("noteOrder"))?.ids) === JSON.stringify(["two", "three", "one", "four"]), "dragging a note saves its manual order");
+  await browser.navigate(`${server.url}/preview/page.html?lang=zh`);
+  await browser.waitFor("document.querySelectorAll('.note-card').length === 4");
+  await browser.waitFor("document.querySelectorAll('.note-drag-handle').length === 4");
+  assert(JSON.stringify(await titles()) === JSON.stringify(["第二条", "第三条", "第一条", "第四条"]), "manual note order survives a page rebuild");
+  await browser.evaluate("document.querySelector('.note-cell .note-drag-handle').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }))");
+  await browser.waitFor("[...document.querySelectorAll('.note-card .note-title')].map((el) => el.textContent).join(',') === '第三条,第二条,第一条,第四条'");
+  assert(JSON.stringify((await get("noteOrder"))?.ids) === JSON.stringify(["three", "two", "one", "four"]), "arrow keys on a note handle move it");
+  await browser.evaluate(`(async () => {
+    await window.__mock.storage.set("note:pin", {
+      v: 1, id: "pin", kind: "entries", title: "钉住", text: "钉住", tag: null,
+      created: 5000, updated: 9000, pinned: true, archived: null, deleted: null,
+    });
+    return true;
+  })()`);
+  await browser.waitFor("document.querySelectorAll('.note-card').length === 5");
+  await browser.waitFor("document.querySelectorAll('.note-drag-handle').length === 5");
+  assert(JSON.stringify(await titles()) === JSON.stringify(["钉住", "第三条", "第二条", "第一条", "第四条"]), "a pinned note stays above the manual order");
+  await dragNote(1, 0);
+  await browser.wait(250);
+  assert(JSON.stringify(await titles()) === JSON.stringify(["钉住", "第三条", "第二条", "第一条", "第四条"]), "dragging an unpinned note cannot cross a pinned note");
+  await browser.evaluate("document.querySelectorAll('.note-cell')[1].querySelector('.note-drag-handle').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }))");
+  await browser.wait(150);
+  assert(JSON.stringify(await titles()) === JSON.stringify(["钉住", "第三条", "第二条", "第一条", "第四条"]), "arrow keys also keep an unpinned note below pinned notes");
 
   const errors = browser.errors.filter((line) => !line.includes("favicon"));
   assert(errors.length === 0, `no console or runtime errors${errors.length ? `: ${errors.join(" | ")}` : ""}`);
